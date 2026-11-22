@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-macos-arm64:
-    runs-on: macos-latest
+    runs-on: macos-15
 
     steps:
       - name: Check out code (with submodules)
@@ -15,14 +15,22 @@ jobs:
         with:
           submodules: 'recursive'
 
+      - name: Set up Python for macOS packaging
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install macOS packaging tools
+        run: python -m pip install macholib==1.16.4
+
       - name: Install dependencies (Homebrew)
         run: |
-          brew install qt@5 boost@1.85 openssl@3 libsodium pkg-config cmake zeromq \
+          brew install qt@5 boost openssl@3 libsodium pkg-config cmake zeromq \
                        hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache unbound libgcrypt libgpg-error
 
       - name: Set up build environment paths
         run: |
-          echo "CMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost@1.85:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
+          echo "CMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
           echo "/opt/homebrew/opt/qt@5/bin" >> $GITHUB_PATH
 
       - name: Configure CMake
@@ -36,11 +44,14 @@ jobs:
           # --- THIS IS THE NEW FIX ---
           # Forcefully add Boost include path to CXX flags for all targets
           /opt/homebrew/bin/cmake -D CMAKE_BUILD_TYPE=Release \
+                -D Python3_EXECUTABLE="$(command -v python)" \
+                -D USE_DEVICE_TREZOR_MANDATORY=ON \
                 -D DEV_MODE=OFF \
                 -D MANUAL_SUBMODULES=OFF \
                 -D CMAKE_POLICY_DEFAULT_CMP0074=NEW \
-                -D Boost_INCLUDE_DIR=/opt/homebrew/opt/boost@1.85/include \
-                -D Boost_LIBRARY_DIR=/opt/homebrew/opt/boost@1.85/lib \
+                -D Boost_ROOT=/opt/homebrew/opt/boost \
+                -D Boost_INCLUDE_DIR=/opt/homebrew/opt/boost/include \
+                -D Boost_LIBRARY_DIR=/opt/homebrew/opt/boost/lib \
                 -D OPENSSL_ROOT_DIR=/opt/homebrew/opt/openssl@3 \
                 -D OPENSSL_INCLUDE_DIR=/opt/homebrew/opt/openssl@3/include \
                 -D OPENSSL_SSL_LIBRARY=/opt/homebrew/opt/openssl@3/lib/libssl.dylib \
@@ -50,7 +61,7 @@ jobs:
                 -D ZMQ_INCLUDE_PATH=/opt/homebrew/opt/zeromq/include \
                 -D ZMQ_LIB=/opt/homebrew/opt/zeromq/lib/libzmq.dylib \
                 -D CMAKE_EXE_LINKER_FLAGS="-L/opt/homebrew/opt/openssl@3/lib" \
-                -D CMAKE_CXX_FLAGS="-I/opt/homebrew/opt/libsodium/include -I/opt/homebrew/opt/libgpg-error/include -I/opt/homebrew/opt/zeromq/include -I/opt/homebrew/opt/boost@1.85/include" \
+                -D CMAKE_CXX_FLAGS="-I/opt/homebrew/opt/libsodium/include -I/opt/homebrew/opt/libgpg-error/include -I/opt/homebrew/opt/zeromq/include -I/opt/homebrew/opt/boost/include" \
                 ../..
         env:
            CMAKE_PREFIX_PATH: ${{ env.CMAKE_PREFIX_PATH }}
@@ -60,6 +71,15 @@ jobs:
           # Now run make in the configured build directory
           cd build/release
           make -j$(sysctl -n hw.ncpu)
+          make deploy
+
+      - name: Verify bundled macOS libraries
+        run: python3 .github/check-macos-bundle.py build/release/bin/salvium-wallet-gui.app
+
+      - name: Test QML
+        run: |
+          cd build/release/bin
+          ./salvium-wallet-gui.app/Contents/MacOS/salvium-wallet-gui --test-qml
 
       - name: Create unsigned .dmg
         if: success()

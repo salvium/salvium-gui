@@ -34,6 +34,7 @@ import QtQuick.Dialogs 1.2
 import QtGraphicalEffects 1.0
 import moneroComponents.NetworkType 1.0 
 import moneroComponents.Wallet 1.0
+import moneroComponents.YieldInfo 1.0
 import moneroComponents.WalletManager 1.0
 import moneroComponents.Clipboard 1.0
 import FontAwesome 1.0
@@ -47,10 +48,14 @@ import "../js/TxUtils.js" as TxUtils
 
 Rectangle {
     id: root
-    property var model
+    property string model: "[]"
+    property string yieldError: ""
+    property string yieldPeriod: "—"
+    property var yieldHeight: 0
+    property var stakePeriod: 0
     property int sideMargin: 50
     property var initialized: false
-    property int txMax: Math.max(5, ((appWindow.height - 440) / 60))
+    property int txMax: Math.max(3, Math.floor((appWindow.height - 540) / 60))
     property int txOffset: 0
     property int txPage: (txOffset / txMax) + 1
     property int txCount: 0
@@ -65,6 +70,21 @@ Rectangle {
 
     Clipboard { id: clipboard }
     ListModel { id: txListViewModel }
+
+    Connections {
+        target: root.initialized ? currentWallet : null
+        onRefreshed: yieldRefresh.restart()
+    }
+
+    Timer {
+        id: yieldRefresh
+        interval: 100
+        onTriggered: {
+            if (root.initialized && currentWallet &&
+                (root.yieldError.length > 0 || currentWallet.blockchainHeight() !== root.yieldHeight))
+                root.update(root.txPage);
+        }
+    }
 
     color: "transparent"
 
@@ -86,6 +106,14 @@ Rectangle {
             text: qsTr("Yield Info") + translationManager.emptyString
         }
 
+        MoneroComponents.TextPlain {
+            visible: root.yieldError.length > 0
+            text: root.yieldError
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: MoneroComponents.Style.defaultFontColor
+        }
+
         Item {
             Layout.fillHeight: true
             Layout.fillWidth: true
@@ -95,7 +123,7 @@ Rectangle {
             Layout.topMargin: 5
     
             MoneroComponents.TextPlain {
-                text: qsTr("Supply coins burnt in last 30 days (21,600 blocks): ") + translationManager.emptyString
+                text: qsTr("Supply coins burnt over %1: ").arg(root.yieldPeriod) + translationManager.emptyString
                 Layout.fillWidth: true
                 color: MoneroComponents.Style.defaultFontColor
                 font.pixelSize: 16
@@ -137,7 +165,7 @@ Rectangle {
             Layout.topMargin: 5
 
             MoneroComponents.TextPlain {
-                text: qsTr("Yield accrued in last 30 days (21,600 blocks): ") + translationManager.emptyString
+                text: qsTr("Yield accrued over %1: ").arg(root.yieldPeriod) + translationManager.emptyString
                 Layout.fillWidth: true
                 color: MoneroComponents.Style.defaultFontColor
                 font.pixelSize: 16
@@ -147,6 +175,69 @@ Rectangle {
 
             MoneroComponents.TextPlain {
                 id: coinsAccrued
+                Layout.rightMargin: 20
+                font.family: MoneroComponents.Style.fontMonoRegular.name;
+                font.pixelSize: 16
+                color: MoneroComponents.Style.defaultFontColor
+            }
+        }
+
+        RowLayout {
+            Layout.topMargin: 5
+
+            MoneroComponents.TextPlain {
+                text: qsTr("Total accrued from past completions: ") + translationManager.emptyString
+                Layout.fillWidth: true
+                color: MoneroComponents.Style.defaultFontColor
+                font.pixelSize: 16
+                font.family: MoneroComponents.Style.fontRegular.name
+                themeTransition: false
+            }
+
+            MoneroComponents.TextPlain {
+                id: totalAccruedFromPastCompletions
+                Layout.rightMargin: 20
+                font.family: MoneroComponents.Style.fontMonoRegular.name;
+                font.pixelSize: 16
+                color: MoneroComponents.Style.defaultFontColor
+            }
+        }
+
+        RowLayout {
+            Layout.topMargin: 5
+
+            MoneroComponents.TextPlain {
+                text: qsTr("Currently staked: ") + translationManager.emptyString
+                Layout.fillWidth: true
+                color: MoneroComponents.Style.defaultFontColor
+                font.pixelSize: 16
+                font.family: MoneroComponents.Style.fontRegular.name
+                themeTransition: false
+            }
+
+            MoneroComponents.TextPlain {
+                id: currentlyStaked
+                Layout.rightMargin: 20
+                font.family: MoneroComponents.Style.fontMonoRegular.name;
+                font.pixelSize: 16
+                color: MoneroComponents.Style.defaultFontColor
+            }
+        }
+
+        RowLayout {
+            Layout.topMargin: 5
+
+            MoneroComponents.TextPlain {
+                text: qsTr("Accrued from current stake: ") + translationManager.emptyString
+                Layout.fillWidth: true
+                color: MoneroComponents.Style.defaultFontColor
+                font.pixelSize: 16
+                font.family: MoneroComponents.Style.fontRegular.name
+                themeTransition: false
+            }
+
+            MoneroComponents.TextPlain {
+                id: accruedFromCurrentStake
                 Layout.rightMargin: 20
                 font.family: MoneroComponents.Style.fontMonoRegular.name;
                 font.pixelSize: 16
@@ -231,7 +322,7 @@ Rectangle {
                 input.bottomPadding: 6
                 fontSize: 15
                 labelFontSize: 14
-                placeholderText: qsTr("Search by Transaction ID, Address, Description, Amount or Blockheight") + translationManager.emptyString
+                placeholderText: qsTr("Search by Transaction ID, Asset or Blockheight") + translationManager.emptyString
                 placeholderFontSize: 15
                 inputHeight: 34
                 onTextUpdated: {
@@ -342,14 +433,101 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
                     hoverEnabled: true
                     onClicked: {
-                        if(root.sortBy !== "blockheight") {
-                            root.sortDirection = true;
-                        } else {
-                            root.sortDirection = !root.sortDirection
-                        }
+                        root.toggleSort("blockheight");
+                    }
+                }
+            }
 
-                        root.sortBy = "blockheight";
-                        root.updateSort();
+            Rectangle {
+                visible: sortAndFilter.collapsed
+                id: sortBurnt
+                color: "transparent"
+                Layout.preferredWidth: sortBurntText.width + 42
+                Layout.preferredHeight: 20
+
+                RowLayout {
+                    clip: true
+                    anchors.fill: parent
+
+                    MoneroComponents.TextPlain {
+                        id: sortBurntText
+                        font.family: MoneroComponents.Style.fontRegular.name
+                        font.pixelSize: 15
+                        text: qsTr("Amount staked") + translationManager.emptyString
+                        color: root.sortBy === "burnt" ? MoneroComponents.Style.defaultFontColor : MoneroComponents.Style.dimmedFontColor
+                        themeTransition: false
+                    }
+
+                    MoneroEffects.ImageMask {
+                        height: 8
+                        width: 12
+                        visible: root.sortBy === "burnt"
+                        opacity: root.sortBy === "burnt" ? 1 : 0.2
+                        image: "qrc:///images/whiteDropIndicator.png"
+                        fontAwesomeFallbackIcon: FontAwesome.arrowDown
+                        fontAwesomeFallbackSize: 14
+                        color: MoneroComponents.Style.defaultFontColor
+                        rotation: root.sortBy === "burnt" ? (root.sortDirection ? 0 : 180) : 0
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    hoverEnabled: true
+                    onClicked: {
+                        root.toggleSort("burnt");
+                    }
+                }
+            }
+
+            Rectangle {
+                visible: sortAndFilter.collapsed
+                id: sortYield
+                color: "transparent"
+                Layout.preferredWidth: sortYieldText.width + 42
+                Layout.preferredHeight: 20
+
+                RowLayout {
+                    clip: true
+                    anchors.fill: parent
+
+                    MoneroComponents.TextPlain {
+                        id: sortYieldText
+                        font.family: MoneroComponents.Style.fontRegular.name
+                        font.pixelSize: 15
+                        text: qsTr("Amount accrued") + translationManager.emptyString
+                        color: root.sortBy === "yield" ? MoneroComponents.Style.defaultFontColor : MoneroComponents.Style.dimmedFontColor
+                        themeTransition: false
+                    }
+
+                    MoneroEffects.ImageMask {
+                        height: 8
+                        width: 12
+                        visible: root.sortBy === "yield"
+                        opacity: root.sortBy === "yield" ? 1 : 0.2
+                        image: "qrc:///images/whiteDropIndicator.png"
+                        fontAwesomeFallbackIcon: FontAwesome.arrowDown
+                        fontAwesomeFallbackSize: 14
+                        color: MoneroComponents.Style.defaultFontColor
+                        rotation: root.sortBy === "yield" ? (root.sortDirection ? 0 : 180) : 0
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    hoverEnabled: true
+                    onClicked: {
+                        root.toggleSort("yield");
                     }
                 }
             }
@@ -514,6 +692,7 @@ Rectangle {
             delegate: Rectangle {
                 id: delegate
                 property bool collapsed: root.txDataCollapsed.indexOf(hash) >= 0 ? true : false
+                property bool maturesNow: maturityHeight === currentHeight
                 anchors.left: parent ? parent.left : undefined
                 anchors.right: parent ? parent.right : undefined
                 height: {
@@ -534,7 +713,7 @@ Rectangle {
 
                     MoneroComponents.InlineButton {
                         buttonColor: {
-                            if (isComplete) return MoneroComponents.Style.blackTheme ? "#00D9CC" : "#00CBC0"
+                            if (isComplete || maturesNow) return MoneroComponents.Style.blackTheme ? "#00D9CC" : "#00CBC0"
                             return MoneroComponents.Style.blackTheme ? "#06FFFFFF" : "#04000000"
                         }
                         fontFamily: FontAwesome.fontFamilySolid
@@ -542,12 +721,14 @@ Rectangle {
                         fontStyleName: "Solid"
                         text: {
                             if (isComplete) return FontAwesome.checkCircle;
+                            if (maturesNow) return FontAwesome.arrowRight;
                             return FontAwesome.hourglassHalf;
                         }
                         textColor: "#00D9CC"
                         visible: true
                         tooltip: {
-                            if (isComplete) return qsTr("complete") + translationManager.emptyString;   
+                            if (isComplete) return qsTr("complete") + translationManager.emptyString;
+                            if (maturesNow) return qsTr("matures this block") + translationManager.emptyString;
                             return qsTr("active") + translationManager.emptyString;
                         }
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -614,8 +795,7 @@ Rectangle {
                                     font.pixelSize: 15
                                     text: {
                                         if (isComplete) return blockheight;
-                                        var stakePeriod = (persistentSettings.nettype == NetworkType.MAINNET) ? 21600 : 20;
-                                        return blockheight + " (" + (blockheight + stakePeriod) + ")";
+                                        return blockheight + " (" + maturityHeight + ")";
                                     }
                                     color: MoneroComponents.Style.historyHeaderTextColor
                                     themeTransitionBlackColor: MoneroComponents.Style._b_historyHeaderTextColor
@@ -675,7 +855,7 @@ Rectangle {
                                     visible: true
                                     font.family: MoneroComponents.Style.fontRegular.name
                                     font.pixelSize: 15
-                                    text: walletManager.displayAmount(burnt)
+                                    text: burntFormatted
                                     color: MoneroComponents.Style.historyHeaderTextColor
                                     themeTransitionBlackColor: MoneroComponents.Style._b_historyHeaderTextColor
                                     themeTransitionWhiteColor: MoneroComponents.Style._w_historyHeaderTextColor
@@ -734,7 +914,7 @@ Rectangle {
                                     visible: true
                                     font.family: MoneroComponents.Style.fontRegular.name
                                     font.pixelSize: 15
-                                    text: walletManager.displayAmount(yield)
+                                    text: yieldFormatted
                                     color: MoneroComponents.Style.historyHeaderTextColor
                                     themeTransitionBlackColor: MoneroComponents.Style._b_historyHeaderTextColor
                                     themeTransitionWhiteColor: MoneroComponents.Style._w_historyHeaderTextColor
@@ -866,9 +1046,9 @@ Rectangle {
                         height: 8
                         width: 12
                         image: "qrc:///images/whiteDropIndicator.png"
-                        rotation: delegate.collapsed ? 180 : 0
+                        rotation: maturesNow ? 270 : (delegate.collapsed ? 180 : 0)
                         color: MoneroComponents.Style.defaultFontColor
-                        fontAwesomeFallbackIcon: FontAwesome.arrowDown
+                        fontAwesomeFallbackIcon: maturesNow ? FontAwesome.arrowRight : FontAwesome.arrowDown
                         fontAwesomeFallbackSize: 14
                     }
                 }
@@ -922,6 +1102,11 @@ Rectangle {
                 themeTransitionWhiteColor: MoneroComponents.Style._w_dimmedFontColor
             }
         }
+
+        Item {
+            Layout.preferredHeight: 32
+            Layout.fillWidth: true
+        }
     }
 
     function refresh(){
@@ -937,59 +1122,12 @@ Rectangle {
     }
 
     function updateFilter(currentPage){
-        // applying filters
-        root.txData = JSON.parse(JSON.stringify(root.txModelData)); // deepcopy
-        var txs = [];
-        for (var i = 0; i < root.txData.length; i++){
-            var item = root.txData[i];
-            var matched = "";
-
-            txs.push(item);
-            continue;
-
-            if (!item.height || !item.txid || !item.burnt || !item.yield) {
-                continue;
-            }
-
-            /*
-            //  filtering
-            if(item.timestamp < fromDate || item.timestamp > toDate){
-                continue;
-            }
-            */
-
-            // search string filtering
-            if(root.sortSearchString == null || root.sortSearchString === ""){
-                txs.push(root.txData[i]);
-                continue;
-            }
-
-            if(root.sortSearchString.length >= 1){
-                if(item.amount && item.amount.toString().startsWith(root.sortSearchString)){
-                    txs.push(item);
-                } else if(item.address !== "" && item.address.toLowerCase().startsWith(root.sortSearchString.toLowerCase())){
-                    txs.push(item);
-                } else if(item.receivingAddress !== "" && item.receivingAddress.toLowerCase().startsWith(root.sortSearchString.toLowerCase())){
-                    txs.push(item);
-                } else if(item.receivingAddressLabel !== "" && item.receivingAddressLabel.toLowerCase().startsWith(root.sortSearchString.toLowerCase())){
-                    txs.push(item);
-                } else if(item.addressBookName !== "" && item.addressBookName.toLowerCase().startsWith(root.sortSearchString.toLowerCase())){
-                    txs.push(item);
-                } else if(typeof item.blockheight !== "undefined" && item.blockheight.toString().startsWith(root.sortSearchString)) {
-                    txs.push(item);
-                } else if(item.tx_note.toLowerCase().indexOf(root.sortSearchString.toLowerCase()) !== -1) {
-                    txs.push(item);
-                } else if (item.hash.startsWith(root.sortSearchString)){
-                    txs.push(item);
-                } else if (root.sortSearchString.toLowerCase() == "yield" && item.tx_type == 6) {
-                    txs.push(item);
-                } else if (root.sortSearchString.toLowerCase() == "burn" && item.tx_type == 5) {
-                    txs.push(item);
-                } else if (root.sortSearchString.toLowerCase() == "miner" && item.tx_type == 1) {
-                    txs.push(item);
-                }
-            }
-        }
+        var search = (root.sortSearchString || "").toLowerCase();
+        var txs = root.txModelData.filter(function(item) {
+            return search.length === 0 || item.hash.toLowerCase().indexOf(search) !== -1 ||
+                item.asset_type.toLowerCase().indexOf(search) !== -1 ||
+                item.blockheight.toString().indexOf(search) === 0;
+        });
 
         root.txData = txs;
         root.txCount = root.txData.length;
@@ -1005,13 +1143,33 @@ Rectangle {
         // applying sorts
         root.txOffset = 0;
         root.txData.sort(function(a, b) {
-            return a[root.sortBy] - b[root.sortBy];
+            var aValue = typeof a[root.sortBy] !== "undefined" ? a[root.sortBy] : 0;
+            var bValue = typeof b[root.sortBy] !== "undefined" ? b[root.sortBy] : 0;
+            if (root.sortBy === "burnt" || root.sortBy === "yield") {
+                // Atomic amounts are decimal strings, beyond JavaScript's exact integer range.
+                aValue = String(aValue);
+                bValue = String(bValue);
+                if (aValue.length !== bValue.length) return aValue.length - bValue.length;
+                return aValue === bValue ? 0 : (aValue < bValue ? -1 : 1);
+            }
+            return aValue - bValue;
         });
 
         if(root.sortDirection)
             root.txData.reverse();
 
         root.updateDisplay(root.txOffset, root.txMax);
+    }
+
+    function toggleSort(field) {
+        if (root.sortBy !== field) {
+            root.sortDirection = true;
+        } else {
+            root.sortDirection = !root.sortDirection;
+        }
+
+        root.sortBy = field;
+        root.updateSort();
     }
 
     function updateDisplay(tx_offset, tx_max) {
@@ -1058,20 +1216,23 @@ Rectangle {
         var count = _model.length;
         root.txModelData = [];
 
-        var currentHeight = walletManager.blockchainHeight();
-        var stakePeriod = (persistentSettings.nettype == NetworkType.MAINNET) ? 21600 : 20;
-        var maturedHeight = (currentHeight > stakePeriod) ? currentHeight - stakePeriod : 0;
-
+        var currentHeight = root.yieldHeight;
+        var stakePeriod = root.stakePeriod;
         for (var i = 0; i < count; ++i) {
+            var maturityHeight = _model[i].blockheight + stakePeriod;
 
             root.txModelData.push({"i": i,
                 "blockheight": _model[i].blockheight,
-                "isActive": (_model[i].blockheight > maturedHeight),
-                "isComplete": (_model[i].blockheight <= maturedHeight),
+                "currentHeight": currentHeight,
+                "maturityHeight": maturityHeight,
+                "isActive": (maturityHeight >= currentHeight),
+                "isComplete": (maturityHeight < currentHeight),
                 "burnt": _model[i].burnt,
+                "burntFormatted": _model[i].burntFormatted,
+                "yieldFormatted": _model[i].yieldFormatted,
                 "yield": _model[i].yield,
                 "hash": _model[i].hash,
-                "asset_type" : _model[1].asset_type
+                "asset_type" : _model[i].asset_type
             });
         }
 
@@ -1080,9 +1241,7 @@ Rectangle {
     }
 
     function update(currentPage) {
-        // handle outside mutation of tx model; incoming/outgoing funds or new blocks. Update table.
-        //currentWallet.history.refresh(currentWallet.currentSubaddressAccount);
-
+        root.loadYieldInfo();
         root.updateTransactionsFromModel();
         root.updateFilter(currentPage);
     }
@@ -1188,29 +1347,45 @@ Rectangle {
         }
     }
 
-    function onPageCompleted() {
-        // setup date filter scope according to real transactions
-        if(appWindow.currentWallet != null){
-
-            if (persistentSettings.useRemoteNode || walletManager.localDaemonSynced()) {
-                var yield_info = currentWallet.getYieldInfo();
-                coinsBurnt.text = walletManager.displayAmount(yield_info.burnt) + " SAL1";
-                coinsLocked.text = walletManager.displayAmount(yield_info.locked) + " SAL1";
-                coinsAccrued.text = walletManager.displayAmount(yield_info.yield) + " SAL1";
-                root.model = yield_info.payouts;
-            } else {
-                root.model = "[]";
-            }
+    function loadYieldInfo() {
+        root.model = "[]";
+        root.yieldError = "";
+        root.yieldPeriod = "—";
+        root.yieldHeight = 0;
+        root.stakePeriod = 0;
+        coinsBurnt.text = coinsLocked.text = coinsAccrued.text = "—";
+        totalAccruedFromPastCompletions.text = currentlyStaked.text = accruedFromCurrentStake.text = "—";
+        if (!currentWallet) return;
+        if (!persistentSettings.useRemoteNode && !walletManager.localDaemonSynced()) {
+            root.yieldError = qsTr("Yield information is available when the daemon is synchronized.");
+            return;
         }
+        var yield_info = currentWallet.getYieldInfo();
+        if (!yield_info || yield_info.status !== YieldInfo.Status_Ok) {
+            root.yieldError = yield_info ? yield_info.errorString : qsTr("Unable to retrieve yield information.");
+            return;
+        }
+        coinsBurnt.text = yield_info.burntFormatted + " SAL1";
+        coinsLocked.text = yield_info.lockedFormatted + " SAL1";
+        coinsAccrued.text = yield_info.yieldFormatted + " SAL1";
+        totalAccruedFromPastCompletions.text = yield_info.completedYieldFormatted + " SAL1";
+        currentlyStaked.text = yield_info.stakedFormatted + " SAL1";
+        accruedFromCurrentStake.text = yield_info.activeYieldFormatted + " SAL1";
+        root.yieldPeriod = yield_info.period;
+        root.yieldHeight = yield_info.blockchain_height;
+        root.stakePeriod = yield_info.stake_lock_period;
+        root.model = yield_info.payouts;
+    }
 
+    function onPageCompleted() {
         root.reset();
-        root.refresh();
+        root.update();
         root.initialized = true;
-        root.updateFilter();
     }
 
     function onPageClosed(){
         root.initialized = false;
+        yieldRefresh.stop();
         root.reset(true);
         root.clearFields();
     }
@@ -1228,4 +1403,3 @@ Rectangle {
         root.txDataCollapsed = [];
     }
 }
-

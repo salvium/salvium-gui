@@ -36,6 +36,8 @@
 #include <QMutex>
 #include <QList>
 #include <QJSValue>
+#include <QVariantList>
+#include <QVariantMap>
 #include <QtConcurrent/QtConcurrent>
 
 #include "wallet/api/wallet2_api.h" // we need to have an access to the Monero::Wallet::Status enum here;
@@ -75,6 +77,7 @@ class Wallet : public QObject, public PassprasePrompter
     Q_PROPERTY(quint32 currentSubaddressAccount READ currentSubaddressAccount NOTIFY currentSubaddressAccountChanged)
     Q_PROPERTY(bool synchronized READ synchronized)
     Q_PROPERTY(QString errorString READ errorString)
+    Q_PROPERTY(bool auditReviewAvailable READ auditReviewAvailable CONSTANT)
     Q_PROPERTY(TransactionHistory * history READ history)
     Q_PROPERTY(TransactionHistorySortFilterModel * historyModel READ historyModel NOTIFY historyModelChanged)
     Q_PROPERTY(QString path READ path)
@@ -358,11 +361,33 @@ public:
     Q_INVOKABLE bool setCacheAttribute(const QString &key, const QString &val);
     Q_INVOKABLE QString getCacheAttribute(const QString &key) const;
 
+    //! Salchat encrypted wallet messaging
+    Q_INVOKABLE QVariantMap salchatGetIdentity() const;
+    Q_INVOKABLE QVariantMap salchatRotateIdentity();
+    Q_INVOKABLE QVariantMap salchatGetAddress() const;
+    Q_INVOKABLE QVariantMap salchatAddContact(const QString &label, const QString &addressOrContactId);
+    Q_INVOKABLE QVariantMap salchatAcceptContact(const QString &label, const QString &messageId);
+    Q_INVOKABLE QVariantMap salchatRemoveContact(const QString &contactId);
+    Q_INVOKABLE QVariantMap salchatBlockContact(const QString &contactId, bool blocked);
+    Q_INVOKABLE QVariantList salchatContacts() const;
+    Q_INVOKABLE QVariantMap salchatSendMessage(const QString &contactId, const QString &message, quint64 ttl = 3600);
+    Q_INVOKABLE QVariantMap salchatReceiveMessages(quint64 limit = 100);
+    Q_INVOKABLE bool salchatSendMessageAsync(const QString &contactId, const QString &message, quint64 ttl = 3600);
+    Q_INVOKABLE bool salchatReceiveMessagesAsync(quint64 limit = 100);
+    Q_INVOKABLE QVariantList salchatMessages(const QString &contactId = QString(), quint64 limit = 100) const;
+    Q_INVOKABLE QVariantMap salchatGetMessage(const QString &messageId) const;
+    Q_INVOKABLE QVariantMap salchatDeleteMessage(const QString &messageId);
+    Q_INVOKABLE QVariantMap salchatStatus() const;
+    Q_INVOKABLE bool salchatStatusAsync();
+
     Q_INVOKABLE bool setUserNote(const QString &txid, const QString &note);
     Q_INVOKABLE QString getUserNote(const QString &txid) const;
     Q_INVOKABLE QString getTxKey(const QString &txid) const;
     Q_INVOKABLE void getTxKeyAsync(const QString &txid, const QJSValue &callback);
     Q_INVOKABLE QString checkTxKey(const QString &txid, const QString &tx_key, const QString &address);
+    bool auditReviewAvailable() const;
+    Q_INVOKABLE void auditReviewAsync(const QString &action, const QString &fileUrl,
+        const QString &developerKey, const QString &snapshot, const QJSValue &callback);
     Q_INVOKABLE QString getTxProof(const QString &txid, const QString &address, const QString &message) const;
     Q_INVOKABLE void getTxProofAsync(const QString &txid, const QString &address, const QString &message, const QJSValue &callback);
     Q_INVOKABLE QString checkTxProof(const QString &txid, const QString &address, const QString &message, const QString &signature);
@@ -406,6 +431,7 @@ public:
     Q_INVOKABLE YieldInfo * getYieldInfo();
 
     Q_INVOKABLE QStringList getAssetTypes();
+    Q_INVOKABLE quint64 blockchainHeight() const;
 
     // new property getter
     QStringList assetTypes() const;
@@ -454,6 +480,10 @@ signals:
     void disconnectedChanged() const;
     void proxyAddressChanged() const;
     void refreshingChanged() const;
+
+    void salchatSendMessageFinished(const QVariantMap &result);
+    void salchatReceiveMessagesFinished(const QVariantMap &result);
+    void salchatStatusFinished(const QVariantMap &result);
 
     void assetTypesChanged();
     void isCarrotChanged();
@@ -523,6 +553,7 @@ private:
     friend class WalletListenerImpl;
     //! libwallet's
     Monero::Wallet * m_walletImpl;
+    YieldInfo *m_yieldInfo = nullptr;
     // history lifetime managed by wallet;
     TransactionHistory * m_history;
     // Used for UI history view

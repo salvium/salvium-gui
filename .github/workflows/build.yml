@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - master
+      - my-complete
+    paths-ignore:
+      - .github/workflows/flatpak.yml
+      - share/io.salvium.Salvium.*
+  pull_request:
+  workflow_dispatch:
 
 env:
   FREE_DISKSPACE: |
@@ -16,7 +22,7 @@ env:
 
 jobs:
   build-macos-arm64:
-    runs-on: macos-latest
+    runs-on: macos-15
 
     steps:
       - name: Check out code (with submodules)
@@ -24,14 +30,22 @@ jobs:
         with:
           submodules: 'recursive'
 
+      - name: Set up Python for macOS packaging
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install macOS packaging tools
+        run: python -m pip install macholib==1.16.4
+
       - name: Install dependencies (Homebrew)
         run: |
-          brew install qt@5 boost@1.85 openssl@3 libsodium pkg-config cmake zeromq \
+          brew install qt@5 boost openssl@3 libsodium pkg-config cmake zeromq \
                        hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache unbound libgcrypt libgpg-error
 
       - name: Set up build environment paths
         run: |
-          echo "CMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost@1.85:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
+          echo "CMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
           echo "/opt/homebrew/opt/qt@5/bin" >> $GITHUB_PATH
 
       - name: Configure CMake
@@ -39,11 +53,14 @@ jobs:
           mkdir -p build/release
           cd build/release
           cmake -D CMAKE_BUILD_TYPE=Release \
+                -D Python3_EXECUTABLE="$(command -v python)" \
+                -D USE_DEVICE_TREZOR_MANDATORY=ON \
                 -D DEV_MODE=OFF \
                 -D MANUAL_SUBMODULES=OFF \
                 -D CMAKE_POLICY_DEFAULT_CMP0074=NEW \
-                -D Boost_INCLUDE_DIR=/opt/homebrew/opt/boost@1.85/include \
-                -D Boost_LIBRARY_DIR=/opt/homebrew/opt/boost@1.85/lib \
+                -D Boost_ROOT=/opt/homebrew/opt/boost \
+                -D Boost_INCLUDE_DIR=/opt/homebrew/opt/boost/include \
+                -D Boost_LIBRARY_DIR=/opt/homebrew/opt/boost/lib \
                 -D OPENSSL_ROOT_DIR=/opt/homebrew/opt/openssl@3 \
                 -D OPENSSL_INCLUDE_DIR=/opt/homebrew/opt/openssl@3/include \
                 -D OPENSSL_SSL_LIBRARY=/opt/homebrew/opt/openssl@3/lib/libssl.dylib \
@@ -53,7 +70,7 @@ jobs:
                 -D ZMQ_INCLUDE_PATH=/opt/homebrew/opt/zeromq/include \
                 -D ZMQ_LIB=/opt/homebrew/opt/zeromq/lib/libzmq.dylib \
                 -D CMAKE_EXE_LINKER_FLAGS="-L/opt/homebrew/opt/openssl@3/lib" \
-                -D CMAKE_CXX_FLAGS="-I/opt/homebrew/opt/libsodium/include -I/opt/homebrew/opt/libgpg-error/include -I/opt/homebrew/opt/zeromq/include -I/opt/homebrew/opt/boost@1.85/include" \
+                -D CMAKE_CXX_FLAGS="-I/opt/homebrew/opt/libsodium/include -I/opt/homebrew/opt/libgpg-error/include -I/opt/homebrew/opt/zeromq/include -I/opt/homebrew/opt/boost/include" \
                 ../..
         env:
            CMAKE_PREFIX_PATH: ${{ env.CMAKE_PREFIX_PATH }}
@@ -62,6 +79,10 @@ jobs:
         run: |
           cd build/release
           make -j$(sysctl -n hw.ncpu)
+          make deploy
+
+      - name: Verify bundled macOS libraries
+        run: python3 .github/check-macos-bundle.py build/release/bin/salvium-wallet-gui.app
 
       - name: Test QML
         if: success()
@@ -95,17 +116,18 @@ jobs:
           submodules: 'recursive'
 
       - name: Build Docker Image for Windows Env
-        run: |
-          docker build --tag salvium:build-env-windows \
-                       --build-arg THREADS=$(nproc) \
-                       -f Dockerfile.windows .
+        uses: ./.github/actions/build-docker
+        with:
+          dockerfile: Dockerfile.windows
+          image: salvium:build-env-windows
+          cache-scope: gui-deps-windows
 
       - name: Compile Salvium GUI (Windows Target)
         run: |
           docker run --rm --user $(id -u):$(id -g) \
           -v "${{ github.workspace }}":/salvium-gui \
           -w /salvium-gui salvium:build-env-windows \
-          sh -c 'make depends root=/depends target=x86_64-w64-mingw32 tag=win-x64 -j$(nproc)'
+          sh -c 'USE_DEVICE_TREZOR_MANDATORY=ON make depends root=/depends target=x86_64-w64-mingw32 tag=win-x64 -j$(nproc)'
 
       - name: SHA256 Sum EXE
         if: success()
@@ -130,25 +152,20 @@ jobs:
     - uses: actions/checkout@v4
       with:
         submodules: recursive
-    - uses: satackey/action-docker-layer-caching@v0.0.11
-      if: "!startsWith(github.ref, 'refs/tags/v')"
-      continue-on-error: true
-      with:
-        key: docker-linux-static-{hash}
-        restore-keys: |
-          docker-linux-static-
-    - name: install host dependencies (for xvfb)
-      run: sudo apt update && sudo apt -y install xvfb libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xkb1 libxcb-shape0 libxkbcommon-x11-0 libegl1
     - name: free up diskspace
       run: ${{env.FREE_DISKSPACE}}
     - name: prepare build environment (Docker)
-      run: docker build --tag salvium:build-env-linux --build-arg THREADS=$(nproc) --file Dockerfile.linux .
+      uses: ./.github/actions/build-docker
+      with:
+        dockerfile: Dockerfile.linux
+        image: salvium:build-env-linux
+        cache-scope: gui-deps-linux
     - name: build (inside Docker)
-      run: docker run --rm -v ${{ github.workspace }}:/salvium-gui -w /salvium-gui salvium:build-env-linux sh -c 'make release-static -j$(nproc)'
+      run: docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e USE_DEVICE_TREZOR_MANDATORY=ON -v "${{ github.workspace }}:/salvium-gui" -w /salvium-gui salvium:build-env-linux sh -c 'make release-static -j$(nproc)'
     - name: sha256sum Binary
       run: sha256sum build/release/bin/salvium-wallet-gui
     - name: test qml
-      run: xvfb-run -a ${{ github.workspace }}/build/release/bin/salvium-wallet-gui --test-qml
+      run: sh .github/test-qml-linux.sh
     - uses: actions/upload-artifact@v4
       with:
         name: salvium-gui-linux-x64-static
@@ -163,23 +180,21 @@ jobs:
     - uses: actions/checkout@v4
       with:
         submodules: recursive
-    - uses: satackey/action-docker-layer-caching@v0.0.11
-      if: "!startsWith(github.ref, 'refs/tags/v')"
-      continue-on-error: true
-      with:
-        key: docker-android-{hash}
-        restore-keys: |
-          docker-android-
     - name: free up diskspace
       run: ${{env.FREE_DISKSPACE}}
 
     - name: Prepare Build Environment
-      run: |
-        docker build --tag salvium:android-build --build-arg THREADS=$(nproc) --file Dockerfile.android .
+      uses: ./.github/actions/build-docker
+      with:
+        dockerfile: Dockerfile.android
+        image: salvium:android-build
+        cache-scope: gui-deps-android
 
     - name: Build APK (inside Docker)
       run: |
-        docker run --rm -v "${{ github.workspace }}":/salvium-gui -e THREADS=$(nproc) -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) salvium:android-build
+        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+          -e JAVA_TOOL_OPTIONS=-Duser.home=/tmp \
+          -v "${{ github.workspace }}":/salvium-gui -e THREADS=$(nproc) salvium:android-build
 
     - name: SHA256 Sum APK
       run: |

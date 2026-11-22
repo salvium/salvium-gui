@@ -5,7 +5,11 @@ on:
     inputs:
       tag_name:
         description: 'The tag name to create (e.g., v1.0.1)'
-        required: true
+        required: false
+      publish_release:
+        description: 'Publish the release after the build (disable for CI verification)'
+        type: boolean
+        default: true
       release_notes:
         description: 'Release notes or description (supports Markdown)'
         required: false
@@ -20,9 +24,34 @@ env:
 
 jobs:
 
+  verify-release-tag:
+    name: Verify release tag matches source
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.verify.outputs.commit }}
+    steps:
+      - name: Check out selected source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify immutable release tag
+        id: verify
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag_name }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
+        run: |
+          if [ "$PUBLISH_RELEASE" = "true" ]; then
+            git check-ref-format "refs/tags/$RELEASE_TAG"
+            git fetch --force origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+            test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$GITHUB_SHA"
+          fi
+          echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
   build-macos-app:
-    name: 1. Download Daemon & Build GUI App
+    name: 1. Build GUI App and Pinned Daemon
     runs-on: macos-15
+    needs: verify-release-tag
     env:
       QT_TAG: v5.15.17-lts-lgpl
       QT_PREFIX: ${{ github.workspace }}/qt-install
@@ -36,76 +65,32 @@ jobs:
         with:
           submodules: 'recursive'
 
-      - name: Install download dependencies (jq)
-        run: brew install jq
-
-      - name: Get Latest Salvium Release Asset URL
-        id: get_asset_url
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          API_URL="https://api.github.com/repos/salvium/salvium/releases/latest"
-          echo "Fetching latest release data from $API_URL"
-          LATEST_RELEASE_JSON=$(curl -sL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.v3+json" "$API_URL")
-
-          if ! echo "$LATEST_RELEASE_JSON" | jq empty; then
-            echo "Error: Failed to fetch valid JSON from GitHub API."
-            echo "$LATEST_RELEASE_JSON"
-            exit 1
-          fi
-
-          ASSET_URL=$(echo "$LATEST_RELEASE_JSON" | jq -r '.assets[] | select(.name | endswith("macos-aarch64.zip") or endswith("macos-arm64.zip")) | .browser_download_url' | head -n 1)
-
-          if [ -z "$ASSET_URL" ] || [ "$ASSET_URL" == "null" ]; then
-            echo "Error: Could not find macOS ARM64 asset (macos-aarch64.zip or macos-arm64.zip) in the latest release JSON."
-            echo "$LATEST_RELEASE_JSON" | jq -r '.assets[].name'
-            exit 1
-          fi
-
-          echo "url=$ASSET_URL" >> $GITHUB_OUTPUT
-
-      - name: Create download directory
-        run: mkdir ./static-daemon-zip
-
-      - name: Download Salvium Release Zip
-        run: |
-          curl -L -o ./static-daemon-zip/salvium-macos.zip "${{ steps.get_asset_url.outputs.url }}"
-
-      - name: Create extract directory
-        run: mkdir ./static-daemon-extracted
-
-      - name: Unzip Daemon
-        run: |
-          unzip ./static-daemon-zip/salvium-macos.zip salviumd -d ./static-daemon-extracted
-          if [ ! -f ./static-daemon-extracted/salviumd ]; then
-            echo "Error: Failed to extract salviumd from the zip file."
-            unzip -l ./static-daemon-zip/salvium-macos.zip
-            exit 1
-          fi
-
-      - name: Make Static Daemon Executable
-        run: chmod +x ./static-daemon-extracted/salviumd
-
-      - name: Upload Static Daemon Artifact (for next job)
-        uses: actions/upload-artifact@v4
-        with:
-          name: static-salviumd-local
-          path: ./static-daemon-extracted/salviumd
-          retention-days: 1
-
       - name: Install GUI build dependencies (Homebrew)
         run: |
-          brew install boost@1.85 openssl@3 libsodium pkg-config cmake zeromq \
-                       hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache unbound libgcrypt libgpg-error
+          brew install boost openssl@3 libsodium pkg-config cmake zeromq \
+                       hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache unbound libgcrypt libgpg-error gettext
+
+      - name: Build static HIDAPI
+        run: sh .github/build-hidapi-macos.sh
+
+      # Bump the cache version when changing the Qt configure flags or tools.
+      - name: Restore static Qt toolchain
+        id: qt-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.QT_PREFIX }}
+          key: qt5-static-macos-15-${{ runner.arch }}-${{ env.QT_TAG }}-v1
 
       - name: Clone qt repo
+        if: steps.qt-cache.outputs.cache-hit != 'true'
         run: git clone -b "${{ env.QT_TAG }}" --recursive --depth 1 --shallow-submodules https://github.com/qt/qt5
 
       - name: Build qt from source
+        if: steps.qt-cache.outputs.cache-hit != 'true'
         run: |
           cd qt5
           mkdir build && cd build
-          ../configure -prefix "${{ env.QT_PREFIX }}" -opensource -confirm-license -release -nomake examples -nomake tests -no-rpath \
+          ../configure -prefix "${{ env.QT_PREFIX }}" -opensource -confirm-license -release -static -no-framework -no-feature-qml-worker-script -nomake examples -nomake tests -no-rpath \
                        -skip qtwebengine -skip qt3d -skip qtandroidextras -skip qtcanvas3d -skip qtcharts -skip qtconnectivity \
                        -skip qtdatavis3d -skip qtdoc -skip qtgamepad -skip qtlocation -skip qtnetworkauth -skip qtpurchasing \
                        -skip qtscript -skip qtscxml -skip qtsensors -skip qtserialbus -skip qtserialport -skip qtspeech \
@@ -124,9 +109,16 @@ jobs:
           make -j"$(sysctl -n hw.ncpu)"
           make install
 
+      - name: Cache static Qt toolchain
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.QT_PREFIX }}
+          key: ${{ steps.qt-cache.outputs.cache-primary-key }}
+
       - name: Set up GUI build environment paths
         run: |
-          echo "CMAKE_PREFIX_PATH=${{ env.QT_PREFIX }}:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost@1.85:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
+          echo "CMAKE_PREFIX_PATH=${{ env.QT_PREFIX }}:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/gettext:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
           echo "${{ env.QT_PREFIX }}/bin" >> $GITHUB_PATH
 
       - name: Configure CMake (GUI)
@@ -134,21 +126,25 @@ jobs:
           mkdir -p build/release
           cd build/release
           /opt/homebrew/bin/cmake -D CMAKE_BUILD_TYPE=Release \
+                -D BUILD_TESTS=OFF \
+                -D STATIC=ON \
+                -D USE_DEVICE_TREZOR_MANDATORY=ON \
                 -D DEV_MODE=OFF \
                 -D MANUAL_SUBMODULES=OFF \
                 -D CMAKE_POLICY_DEFAULT_CMP0074=NEW \
-                -D Boost_INCLUDE_DIR=/opt/homebrew/opt/boost@1.85/include \
-                -D Boost_LIBRARY_DIR=/opt/homebrew/opt/boost@1.85/lib \
+                -D Boost_ROOT=/opt/homebrew/opt/boost \
+                -D Boost_INCLUDE_DIR=/opt/homebrew/opt/boost/include \
+                -D Boost_LIBRARY_DIR=/opt/homebrew/opt/boost/lib \
                 -D OPENSSL_ROOT_DIR=/opt/homebrew/opt/openssl@3 \
                 -D OPENSSL_INCLUDE_DIR=/opt/homebrew/opt/openssl@3/include \
-                -D OPENSSL_SSL_LIBRARY=/opt/homebrew/opt/openssl@3/lib/libssl.dylib \
-                -D OPENSSL_CRYPTO_LIBRARY=/opt/homebrew/opt/openssl@3/lib/libcrypto.dylib \
-                -D HIDAPI_INCLUDE_DIR=/opt/homebrew/opt/hidapi/include \
-                -D HIDAPI_LIBRARY=/opt/homebrew/opt/hidapi/lib/libhidapi.dylib \
+                -D OPENSSL_SSL_LIBRARY=/opt/homebrew/opt/openssl@3/lib/libssl.a \
+                -D OPENSSL_CRYPTO_LIBRARY=/opt/homebrew/opt/openssl@3/lib/libcrypto.a \
+                -D HIDAPI_INCLUDE_DIR="${{ github.workspace }}/hidapi-install/include" \
+                -D HIDAPI_LIBRARY="${{ github.workspace }}/hidapi-install/lib/libhidapi.a" \
                 -D ZMQ_INCLUDE_PATH=/opt/homebrew/opt/zeromq/include \
-                -D ZMQ_LIB=/opt/homebrew/opt/zeromq/lib/libzmq.dylib \
+                -D ZMQ_LIB=/opt/homebrew/opt/zeromq/lib/libzmq.a \
                 -D CMAKE_EXE_LINKER_FLAGS="-L/opt/homebrew/opt/openssl@3/lib" \
-                -D CMAKE_CXX_FLAGS="-I/opt/homebrew/opt/libsodium/include -I/opt/homebrew/opt/libgpg-error/include -I/opt/homebrew/opt/zeromq/include -I/opt/homebrew/opt/boost@1.85/include" \
+                -D CMAKE_CXX_FLAGS="-I/opt/homebrew/opt/libsodium/include -I/opt/homebrew/opt/libgpg-error/include -I/opt/homebrew/opt/zeromq/include -I/opt/homebrew/opt/boost/include" \
                 ../..
         env:
            CMAKE_PREFIX_PATH: ${{ env.CMAKE_PREFIX_PATH }}
@@ -159,16 +155,33 @@ jobs:
           make -j$(sysctl -n hw.ncpu)
           make deploy
 
+      - name: Bundle Daemon Built from Pinned Core
+        run: |
+          EXPECTED_CORE=$(git ls-tree HEAD salvium | awk '{print $3}')
+          ACTUAL_CORE=$(git -C salvium rev-parse HEAD)
+          test "$EXPECTED_CORE" = "$ACTUAL_CORE"
+          test -x build/release/bin/salviumd
+          cp build/release/bin/salviumd build/release/bin/salvium-wallet-gui.app/Contents/MacOS/salviumd
+          codesign --force --sign - build/release/bin/salvium-wallet-gui.app/Contents/MacOS/salviumd
+          codesign --force --deep --sign - build/release/bin/salvium-wallet-gui.app
+
+      - name: Verify bundled macOS libraries
+        run: python3 .github/check-macos-bundle.py build/release/bin/salvium-wallet-gui.app
+
       - name: Test QML
         run: |
           cd build/release/bin
           ./salvium-wallet-gui.app/Contents/MacOS/salvium-wallet-gui --test-qml
 
+      - name: Archive macOS app bundle
+        run: tar -czf macos-app-bundle.tar.gz -C build/release/bin salvium-wallet-gui.app
+
       - name: Upload GUI App Artifact (for next job)
         uses: actions/upload-artifact@v4
         with:
           name: macos-app-bundle-local
-          path: build/release/bin/salvium-wallet-gui.app
+          path: macos-app-bundle.tar.gz
+          if-no-files-found: error
           retention-days: 1
 
   bundle-macos-release:
@@ -177,21 +190,14 @@ jobs:
     needs: build-macos-app
 
     steps:
-      - name: Download Static Daemon
-        uses: actions/download-artifact@v4
-        with:
-          name: static-salviumd-local
-          path: ./static-daemon
-
       - name: Download App Bundle
         uses: actions/download-artifact@v4
         with:
           name: macos-app-bundle-local
-          path: ./salvium-wallet-gui.app
+          path: ./macos-artifact
 
-      - name: Replace Daemon with Static Version
-        run: |
-          cp ./static-daemon/salviumd ./salvium-wallet-gui.app/Contents/MacOS/salviumd
+      - name: Extract macOS app bundle
+        run: tar -xzf macos-artifact/macos-app-bundle.tar.gz
 
       - name: Ensure GUI Executable has Execute Permissions
         run: |
@@ -211,6 +217,7 @@ jobs:
 
   build-windows:
     runs-on: ubuntu-24.04
+    needs: verify-release-tag
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -219,16 +226,17 @@ jobs:
       - name: Install zip
         run: sudo apt-get update && sudo apt-get install -y zip
       - name: Build Docker Image for Windows Env
-        run: |
-          docker build --tag salvium:build-env-windows \
-                       --build-arg THREADS=$(nproc) \
-                       -f Dockerfile.windows .
+        uses: ./.github/actions/build-docker
+        with:
+          dockerfile: Dockerfile.windows
+          image: salvium:build-env-windows
+          cache-scope: gui-deps-windows
       - name: Compile Salvium GUI (Windows Target)
         run: |
           docker run --rm --user $(id -u):$(id -g) \
           -v "${{ github.workspace }}":/salvium-gui \
           -w /salvium-gui salvium:build-env-windows \
-          sh -c 'make depends root=/depends target=x86_64-w64-mingw32 tag=win-x64 -j$(nproc)'
+          sh -c 'USE_DEVICE_TREZOR_MANDATORY=ON make depends root=/depends target=x86_64-w64-mingw32 tag=win-x64 -j$(nproc)'
 
       - name: Locate Windows build outputs
         run: |
@@ -262,23 +270,23 @@ jobs:
 
   docker-linux-static:
     runs-on: ubuntu-24.04
+    needs: verify-release-tag
     steps:
     - uses: actions/checkout@v4
       with:
         submodules: recursive
-    - uses: satackey/action-docker-layer-caching@v0.0.11
-      if: "!startsWith(github.ref, 'refs/tags/v')"
-      continue-on-error: true
-    - name: install host dependencies (for xvfb and zip)
-      run: sudo apt update && sudo apt -y install xvfb libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xkb1 libxcb-shape0 libxkbcommon-x11-0 libegl1 zip
+    - name: install packaging tools
+      run: sudo apt update && sudo apt -y install zip
     - name: free up diskspace
       run: ${{env.FREE_DISKSPACE}}
     - name: prepare build environment (Docker)
-      run: docker build --tag salvium:build-env-linux --build-arg THREADS=$(nproc) --file Dockerfile.linux .
+      uses: ./.github/actions/build-docker
+      with:
+        dockerfile: Dockerfile.linux
+        image: salvium:build-env-linux
+        cache-scope: gui-deps-linux
     - name: build (inside Docker)
-      run: docker run --rm -v ${{ github.workspace }}:/salvium-gui -w /salvium-gui salvium:build-env-linux sh -c 'make release-static -j$(nproc)'
-    - name: Fix file permissions
-      run: sudo chown -R $(id -u):$(id -g) ${{ github.workspace }}/build
+      run: docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e USE_DEVICE_TREZOR_MANDATORY=ON -v "${{ github.workspace }}:/salvium-gui" -w /salvium-gui salvium:build-env-linux sh -c 'make release-static -j$(nproc)'
     - name: Locate Linux build outputs
       run: |
         BIN_DIR=${{ github.workspace }}/build/release/bin
@@ -288,7 +296,7 @@ jobs:
         fi
         echo "BIN_DIR_PATH=$BIN_DIR" >> $GITHUB_ENV
     - name: test qml
-      run: xvfb-run -a ${{ github.workspace }}/build/release/bin/salvium-wallet-gui --test-qml
+      run: sh .github/test-qml-linux.sh
 
     - name: Create ZIP archive
       run: |
@@ -304,6 +312,7 @@ jobs:
   # --- Android job completely removed ---
 
   create-release:
+    if: inputs.publish_release
     name: Create GitHub Release
     runs-on: ubuntu-latest
     permissions:
@@ -312,6 +321,7 @@ jobs:
       - bundle-macos-release
       - build-windows
       - docker-linux-static
+      - verify-release-tag
       # - docker-android # Removed from needs
 
     steps:
@@ -340,6 +350,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag_name }}
+          target_commitish: ${{ needs.verify-release-tag.outputs.commit }}
           name: Release ${{ github.event.inputs.tag_name }}
           body_path: release_body.md
           draft: false
