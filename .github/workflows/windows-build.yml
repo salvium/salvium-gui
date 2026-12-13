@@ -1,30 +1,47 @@
-name: Build Salvium GUI for Windows
+name: Build Windows (Manual)
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build-windows:
+  build-windows-x64:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout Repository
+      - name: Check out code
         uses: actions/checkout@v7
         with:
-          submodules: 'recursive'
-          
-      - name: Build Docker Image
+          submodules: recursive
+
+      - name: Build Windows environment
         run: |
           docker build --tag salvium:build-env-windows \
-                       --build-arg THREADS=$(nproc) \
-                       -f Dockerfile.windows .
-      - name: Compile Salvium GUI
+            --build-arg THREADS="$(nproc)" \
+            --file Dockerfile.windows .
+
+      - name: Build Windows GUI
         run: |
-          docker run --rm --user $(id -u):$(id -g) \
-          -v "${{ github.workspace }}":/salvium-gui \
-          -w /salvium-gui salvium:build-env-windows \
-          sh -c 'make depends root=/depends target=x86_64-w64-mingw32 tag=win-x64 -j$(nproc)'
-      - name: Upload Artifact
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --volume "${{ github.workspace }}:/salvium-gui" \
+            --workdir /salvium-gui salvium:build-env-windows \
+            sh -c 'make depends root=/depends target=x86_64-w64-mingw32 tag=win-x64 -j$(nproc)'
+
+      - name: Validate Windows GUI
+        run: |
+          set -euo pipefail
+          gui_path=$(find build/x86_64-w64-mingw32/release/bin \
+            -type f -name salvium-wallet-gui.exe -print -quit)
+          test -n "$gui_path"
+          test -s "$gui_path"
+          file "$gui_path" | grep -E 'PE32\+.*x86-64'
+          sha256sum "$gui_path"
+
+      - name: Upload tested Windows GUI
         uses: actions/upload-artifact@v7
         with:
-          name: salvium-gui-windows
-          path: build/
+          name: salvium-gui-windows-x64
+          path: build/x86_64-w64-mingw32/release/bin/salvium-wallet-gui.exe
+          if-no-files-found: error
+          retention-days: 7

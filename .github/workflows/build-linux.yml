@@ -3,6 +3,9 @@ name: Build Linux (Manual)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   FREE_DISKSPACE: |
     sudo rm -rf /usr/local/.ghcup 2>/dev/null || true
@@ -11,34 +14,54 @@ env:
     sudo rm -rf /usr/share/miniconda 2>/dev/null || true
 
 jobs:
-  build-linux-static:
+  build-linux-x64-static:
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v7
-      with:
-        submodules: recursive
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
 
-    - name: install dependencies
-      run: sudo apt -y install xvfb libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xkb1 libxcb-shape0 libxkbcommon-x11-0 libegl1
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            xvfb libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-xkb1 libxcb-shape0 \
+            libxkbcommon-x11-0 libegl1
 
-    - name: free up diskspace
-      run: ${{env.FREE_DISKSPACE}}
+      - name: Free disk space
+        run: ${{ env.FREE_DISKSPACE }}
 
-    - name: prepare build environment
-      run: docker build --tag salvium:build-env-linux --build-arg THREADS=$(nproc) --file Dockerfile.linux .
+      - name: Build Linux environment
+        run: |
+          docker build --tag salvium:build-env-linux \
+            --build-arg THREADS="$(nproc)" \
+            --file Dockerfile.linux .
 
-    - name: build
-      run: docker run --rm -v "${{ github.workspace }}":/salvium-gui -w /salvium-gui salvium:build-env-linux sh -c 'make release-static -j$(nproc)'
+      - name: Build static Linux GUI
+        run: |
+          docker run --rm \
+            --volume "${{ github.workspace }}:/salvium-gui" \
+            --workdir /salvium-gui salvium:build-env-linux \
+            sh -c 'make release-static -j$(nproc)'
 
-    - name: sha256sum
-      run: sha256sum "${{ github.workspace }}/build/release/bin/salvium-wallet-gui"
+      - name: Restore build ownership
+        run: sudo chown -R "$(id -u):$(id -g)" "${{ github.workspace }}/build"
 
-    - name: test qml
-      run: xvfb-run -a "${{ github.workspace }}/build/release/bin/salvium-wallet-gui" --test-qml
+      - name: Validate Linux GUI
+        run: |
+          set -euo pipefail
+          gui_path="${{ github.workspace }}/build/release/bin/salvium-wallet-gui"
+          test -s "$gui_path"
+          file "$gui_path" | grep -E 'ELF 64-bit.*x86-64'
+          sha256sum "$gui_path"
+          xvfb-run -a "$gui_path" --test-qml
 
-    - uses: actions/upload-artifact@v7
-      with:
-        name: ${{ github.job }}
-        path: |
-          ${{ github.workspace }}/build/release/bin/salvium-wallet-gui
-          ${{ github.workspace }}/build/release/bin/salviumd
+      - name: Upload tested Linux GUI
+        uses: actions/upload-artifact@v7
+        with:
+          name: salvium-gui-linux-x64-static
+          path: build/release/bin/salvium-wallet-gui
+          if-no-files-found: error
+          retention-days: 7

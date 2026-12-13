@@ -3,6 +3,9 @@ name: Build macOS (Apple Silicon)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-macos-arm64:
     runs-on: macos-latest
@@ -64,6 +67,9 @@ jobs:
           # Now run make in the configured build directory
           cd build/release
           make -j$(sysctl -n hw.ncpu)
+
+      - name: Test QML
+        run: build/release/bin/salvium-wallet-gui.app/Contents/MacOS/salvium-wallet-gui --test-qml
 
       - name: Create unsigned .dmg
         if: success()

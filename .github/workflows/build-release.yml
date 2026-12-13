@@ -1,38 +1,39 @@
-name: Build and Release
+name: Package and Release
 
 on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'The tag name to create (e.g., v1.0.1)'
+        description: 'Release tag, for example v1.2.0'
         required: true
       macos_build_run_id:
-        description: 'Successful Apple Silicon build run containing the macOS DMG'
+        description: 'Successful Build macOS run ID'
+        required: true
+      windows_build_run_id:
+        description: 'Successful Build Windows run ID'
+        required: true
+      linux_build_run_id:
+        description: 'Successful Build Linux run ID'
         required: true
       release_notes:
-        description: 'Release notes or description (supports Markdown)'
+        description: 'Release notes (Markdown supported)'
         required: false
         default: 'New release'
 
-env:
-  FREE_DISKSPACE: |
-    sudo rm -rf /usr/local/.ghcup 2>/dev/null || true
-    sudo rm -rf /usr/share/dotnet 2>/dev/null || true
-    sudo rm -rf /usr/share/swift 2>/dev/null || true
-    sudo rm -rf /usr/share/miniconda 2>/dev/null || true
+concurrency:
+  group: gui-release-${{ inputs.tag_name }}
+  cancel-in-progress: false
 
 jobs:
-
   download-daemons:
-    name: Download and verify v1.2.0 daemons
+    name: Download and verify release daemons
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-
     steps:
       - name: Download daemon archives and checksums
         env:
-          DAEMON_TAG: ${{ github.event.inputs.tag_name }}
+          DAEMON_TAG: ${{ inputs.tag_name }}
         run: |
           set -euo pipefail
           mkdir -p downloads daemons/macos daemons/windows daemons/linux
@@ -59,16 +60,18 @@ jobs:
 
       - name: Verify extracted daemons
         env:
-          DAEMON_TAG: ${{ github.event.inputs.tag_name }}
+          DAEMON_TAG: ${{ inputs.tag_name }}
         run: |
           set -euo pipefail
           test -s daemons/macos/salviumd
           test -s daemons/windows/salviumd.exe
           test -s daemons/linux/salviumd
-          file daemons/macos/salviumd daemons/windows/salviumd.exe daemons/linux/salviumd
+          file daemons/macos/salviumd | grep -F arm64
+          file daemons/windows/salviumd.exe | grep -E 'PE32\+.*x86-64'
+          file daemons/linux/salviumd | grep -E 'ELF 64-bit.*x86-64'
           daemons/linux/salviumd --version | grep -F "${DAEMON_TAG#v}"
 
-      - name: Upload macOS daemon
+      - name: Upload verified macOS daemon
         uses: actions/upload-artifact@v7
         with:
           name: verified-salviumd-macos-arm64
@@ -76,7 +79,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Upload Windows daemon
+      - name: Upload verified Windows daemon
         uses: actions/upload-artifact@v7
         with:
           name: verified-salviumd-windows-x64
@@ -84,7 +87,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Upload Linux daemon
+      - name: Upload verified Linux daemon
         uses: actions/upload-artifact@v7
         with:
           name: verified-salviumd-linux-x64
@@ -92,51 +95,39 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  bundle-macos-release:
+  package-macos:
     name: Package verified macOS ARM64 build
     runs-on: macos-15-intel
     needs: download-daemons
     permissions:
       actions: read
       contents: read
-
     steps:
       - name: Validate source macOS build
         env:
           GH_TOKEN: ${{ github.token }}
-          MACOS_BUILD_RUN_ID: ${{ github.event.inputs.macos_build_run_id }}
+          BUILD_RUN_ID: ${{ inputs.macos_build_run_id }}
         run: |
           set -euo pipefail
-          run_api="repos/${GITHUB_REPOSITORY}/actions/runs/${MACOS_BUILD_RUN_ID}"
-          conclusion=$(gh api "$run_api" --jq '.conclusion')
+          run_api="repos/${GITHUB_REPOSITORY}/actions/runs/${BUILD_RUN_ID}"
+          test "$(gh api "$run_api" --jq '.conclusion')" = success
+          test "$(gh api "$run_api" --jq '.head_repository.full_name')" = "$GITHUB_REPOSITORY"
+          test "$(gh api "$run_api" --jq '.path')" = '.github/workflows/build-macos.yml'
           source_sha=$(gh api "$run_api" --jq '.head_sha')
-          source_repo=$(gh api "$run_api" --jq '.head_repository.full_name')
-          workflow_path=$(gh api "$run_api" --jq '.path')
-          test "$conclusion" = success
-          test "$source_repo" = "$GITHUB_REPOSITORY"
-          test "$workflow_path" = '.github/workflows/build-macos.yml'
-
           if [ "$source_sha" != "$GITHUB_SHA" ]; then
-            disallowed_files=$(gh api \
-              "repos/${GITHUB_REPOSITORY}/compare/${source_sha}...${GITHUB_SHA}" \
+            disallowed=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${source_sha}...${GITHUB_SHA}" \
               --jq '.files[].filename' | \
-              grep -Ev '^(\.github/workflows/build-release\.yml|salvium)$' || true)
-            if [ -n "$disallowed_files" ]; then
-              echo "The selected macOS build does not match the current application source."
-              printf '%s\n' "$disallowed_files"
-              exit 1
-            fi
+              grep -Ev '^(\.github/workflows/(build-release\.yml|build-linux\.yml|windows-build\.yml|build-macos\.yml)|salvium)$' || true)
+            test -z "$disallowed" || { printf '%s\n' "$disallowed"; exit 1; }
           fi
 
-      - name: Download successful macOS ARM64 build
+      - name: Download tested macOS GUI
         env:
           GH_TOKEN: ${{ github.token }}
-          MACOS_BUILD_RUN_ID: ${{ github.event.inputs.macos_build_run_id }}
+          BUILD_RUN_ID: ${{ inputs.macos_build_run_id }}
         run: |
-          gh run download "$MACOS_BUILD_RUN_ID" \
-            --repo "$GITHUB_REPOSITORY" \
-            --name salvium-gui-macos-arm64-unsigned \
-            --dir ./source-dmg
+          gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name salvium-gui-macos-arm64-unsigned --dir ./source-dmg
           test -s ./source-dmg/salvium-gui-unsigned.dmg
 
       - name: Download verified macOS daemon
@@ -145,35 +136,29 @@ jobs:
           name: verified-salviumd-macos-arm64
           path: ./verified-daemon
 
-      - name: Replace daemon and create final DMG
+      - name: Create macOS release image
         run: |
           set -euo pipefail
-          test -s ./verified-daemon/salviumd
-          file ./verified-daemon/salviumd | grep -F 'arm64'
-
+          file ./verified-daemon/salviumd | grep -F arm64
           mount_point="${RUNNER_TEMP}/salvium-gui-source"
           mkdir -p "$mount_point"
           hdiutil attach ./source-dmg/salvium-gui-unsigned.dmg \
             -nobrowse -readonly -mountpoint "$mount_point"
           trap 'hdiutil detach "$mount_point" || true' EXIT
-
           app_path=$(find "$mount_point" -maxdepth 2 -type d \
-            -name 'salvium-wallet-gui.app' -print -quit)
+            -name salvium-wallet-gui.app -print -quit)
           test -n "$app_path"
           ditto "$app_path" ./salvium-wallet-gui.app
           hdiutil detach "$mount_point"
           trap - EXIT
-
           install -m 0755 ./verified-daemon/salviumd \
             ./salvium-wallet-gui.app/Contents/MacOS/salviumd
           chmod +x ./salvium-wallet-gui.app/Contents/MacOS/salvium-wallet-gui
-          hdiutil create -fs HFS+ \
-            -srcfolder ./salvium-wallet-gui.app \
-            -volname "salvium-gui" \
-            salvium-gui-macos-arm64-unsigned.dmg
+          hdiutil create -fs HFS+ -srcfolder ./salvium-wallet-gui.app \
+            -volname salvium-gui salvium-gui-macos-arm64-unsigned.dmg
           test -s salvium-gui-macos-arm64-unsigned.dmg
 
-      - name: Upload final macOS DMG
+      - name: Upload macOS release image
         uses: actions/upload-artifact@v7
         with:
           name: final-macos-dmg
@@ -181,40 +166,33 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  build-windows:
+  package-windows:
+    name: Package verified Windows x64 build
     runs-on: ubuntu-24.04
     needs: download-daemons
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v7
-        with:
-          submodules: 'recursive'
-      - name: Install zip
-        run: sudo apt-get update && sudo apt-get install -y zip
-      - name: Build Docker Image for Windows Env
+      - name: Validate source Windows build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.windows_build_run_id }}
         run: |
-          docker build --tag salvium:build-env-windows \
-                       --build-arg THREADS=$(nproc) \
-                       -f Dockerfile.windows .
-      - name: Compile Salvium GUI (Windows Target)
-        run: |
-          docker run --rm --user $(id -u):$(id -g) \
-          -v "${{ github.workspace }}":/salvium-gui \
-          -w /salvium-gui salvium:build-env-windows \
-          sh -c 'make depends root=/depends target=x86_64-w64-mingw32 tag=win-x64 -j$(nproc)'
+          set -euo pipefail
+          run_api="repos/${GITHUB_REPOSITORY}/actions/runs/${BUILD_RUN_ID}"
+          test "$(gh api "$run_api" --jq '.conclusion')" = success
+          test "$(gh api "$run_api" --jq '.head_repository.full_name')" = "$GITHUB_REPOSITORY"
+          test "$(gh api "$run_api" --jq '.path')" = '.github/workflows/windows-build.yml'
+          test "$(gh api "$run_api" --jq '.head_sha')" = "$GITHUB_SHA"
 
-      - name: Locate Windows build outputs
+      - name: Download tested Windows GUI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.windows_build_run_id }}
         run: |
-          BIN_DIR=$(find build/x86_64-w64-mingw32/release/bin -type d | head -n 1)
-          if [ -z "$BIN_DIR" ] || [ ! -d "$BIN_DIR" ]; then
-            echo "Windows bin directory not found!"
-            exit 1
-          fi
-          if [ ! -f "$BIN_DIR/salvium-wallet-gui.exe" ]; then
-            echo "salvium-wallet-gui.exe not found in $BIN_DIR"
-            exit 1
-          fi
-          echo "BIN_DIR_PATH=$BIN_DIR" >> $GITHUB_ENV
+          gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name salvium-gui-windows-x64 --dir ./tested-gui
 
       - name: Download verified Windows daemon
         uses: actions/download-artifact@v8
@@ -222,132 +200,123 @@ jobs:
           name: verified-salviumd-windows-x64
           path: ./verified-daemon
 
-      - name: Install verified Windows daemon
+      - name: Create Windows release archive
         run: |
-          test -s ./verified-daemon/salviumd.exe
-          cp ./verified-daemon/salviumd.exe "${{ env.BIN_DIR_PATH }}/salviumd.exe"
+          set -euo pipefail
+          gui_path=$(find ./tested-gui -type f -name salvium-wallet-gui.exe -print -quit)
+          test -n "$gui_path"
+          file "$gui_path" | grep -E 'PE32\+.*x86-64'
+          file ./verified-daemon/salviumd.exe | grep -E 'PE32\+.*x86-64'
+          mkdir package
+          install -m 0644 "$gui_path" package/salvium-wallet-gui.exe
+          install -m 0644 ./verified-daemon/salviumd.exe package/salviumd.exe
+          (cd package && zip ../salvium-gui-windows-x64.zip salvium-wallet-gui.exe salviumd.exe)
+          test -s salvium-gui-windows-x64.zip
 
-      - name: Create ZIP archive
-        run: |
-          cd "${{ env.BIN_DIR_PATH }}"
-          if [ -f salviumd.exe ]; then
-            zip salvium-gui-windows-x64.zip salvium-wallet-gui.exe salviumd.exe
-          else
-            zip salvium-gui-windows-x64.zip salvium-wallet-gui.exe
-          fi
-          echo "ZIP_PATH=${{ env.BIN_DIR_PATH }}/salvium-gui-windows-x64.zip" >> $GITHUB_ENV
-
-      - name: Upload Artifact (Zipped Windows Build)
+      - name: Upload Windows release archive
         uses: actions/upload-artifact@v7
         with:
-          name: salvium-gui-windows-x64-zip
-          path: ${{ env.ZIP_PATH }}
-          if-no-files-found: error # Fail the job if the zip wasn't created
+          name: final-windows-zip
+          path: salvium-gui-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 1
 
-  docker-linux-static:
+  package-linux:
+    name: Package verified Linux x64 build
     runs-on: ubuntu-24.04
     needs: download-daemons
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        submodules: recursive
-    - name: install host dependencies (for xvfb and zip)
-      run: sudo apt update && sudo apt -y install xvfb libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xkb1 libxcb-shape0 libxkbcommon-x11-0 libegl1 zip
-    - name: free up diskspace
-      run: ${{env.FREE_DISKSPACE}}
-    - name: prepare build environment (Docker)
-      run: docker build --tag salvium:build-env-linux --build-arg THREADS=$(nproc) --file Dockerfile.linux .
-    - name: build (inside Docker)
-      run: docker run --rm -v ${{ github.workspace }}:/salvium-gui -w /salvium-gui salvium:build-env-linux sh -c 'make release-static -j$(nproc)'
-    - name: Fix file permissions
-      run: sudo chown -R $(id -u):$(id -g) ${{ github.workspace }}/build
-    - name: Locate Linux build outputs
-      run: |
-        BIN_DIR=${{ github.workspace }}/build/release/bin
-        if [ ! -d "$BIN_DIR" ]; then
-          echo "Linux bin directory not found!"
-          exit 1
-        fi
-        echo "BIN_DIR_PATH=$BIN_DIR" >> $GITHUB_ENV
-    - name: Download verified Linux daemon
-      uses: actions/download-artifact@v8
-      with:
-        name: verified-salviumd-linux-x64
-        path: ./verified-daemon
-    - name: Install verified Linux daemon
-      env:
-        DAEMON_TAG: ${{ github.event.inputs.tag_name }}
-      run: |
-        test -s ./verified-daemon/salviumd
-        install -m 0755 ./verified-daemon/salviumd "${{ env.BIN_DIR_PATH }}/salviumd"
-        "${{ env.BIN_DIR_PATH }}/salviumd" --version | grep -F "${DAEMON_TAG#v}"
-    - name: test qml
-      run: xvfb-run -a ${{ github.workspace }}/build/release/bin/salvium-wallet-gui --test-qml
-
-    - name: Create ZIP archive
-      run: |
-        cd "${{ env.BIN_DIR_PATH }}"
-        zip salvium-gui-linux-x64-static.zip salvium-wallet-gui salviumd
-        echo "ZIP_PATH=${{ env.BIN_DIR_PATH }}/salvium-gui-linux-x64-static.zip" >> $GITHUB_ENV
-
-    - uses: actions/upload-artifact@v7
-      with:
-        name: salvium-gui-linux-x64-static-zip
-        path: ${{ env.ZIP_PATH }}
-
-  # --- Android job completely removed ---
-
-  create-release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
     permissions:
-      contents: write
-    needs:
-      - bundle-macos-release
-      - build-windows
-      - docker-linux-static
-      # - docker-android # Removed from needs
-
+      actions: read
+      contents: read
     steps:
-      - name: Download all artifacts
+      - name: Validate source Linux build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.linux_build_run_id }}
+        run: |
+          set -euo pipefail
+          run_api="repos/${GITHUB_REPOSITORY}/actions/runs/${BUILD_RUN_ID}"
+          test "$(gh api "$run_api" --jq '.conclusion')" = success
+          test "$(gh api "$run_api" --jq '.head_repository.full_name')" = "$GITHUB_REPOSITORY"
+          test "$(gh api "$run_api" --jq '.path')" = '.github/workflows/build-linux.yml'
+          test "$(gh api "$run_api" --jq '.head_sha')" = "$GITHUB_SHA"
+
+      - name: Download tested Linux GUI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.linux_build_run_id }}
+        run: |
+          gh run download "$BUILD_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name salvium-gui-linux-x64-static --dir ./tested-gui
+
+      - name: Download verified Linux daemon
         uses: actions/download-artifact@v8
         with:
-          path: ./artifacts
+          name: verified-salviumd-linux-x64
+          path: ./verified-daemon
 
-      - name: Display artifact structure
-        run: ls -R ./artifacts
-
-      - name: Find artifact paths
-        id: find_files
-        run: |
-          macos_dmg_path=$(find ./artifacts/final-macos-dmg -type f -name '*.dmg' -print -quit)
-          windows_zip_path=$(find ./artifacts/salvium-gui-windows-x64-zip -type f -name '*.zip' -print -quit)
-          linux_zip_path=$(find ./artifacts/salvium-gui-linux-x64-static-zip -type f -name '*.zip' -print -quit)
-          for artifact in "$macos_dmg_path" "$windows_zip_path" "$linux_zip_path"; do
-            test -n "$artifact" && test -s "$artifact"
-          done
-          {
-            echo "macos_dmg_path=$macos_dmg_path"
-            echo "windows_zip_path=$windows_zip_path"
-            echo "linux_zip_path=$linux_zip_path"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Create Release Notes File
+      - name: Create Linux release archive
         env:
-          RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
+          DAEMON_TAG: ${{ inputs.tag_name }}
+        run: |
+          set -euo pipefail
+          gui_path=$(find ./tested-gui -type f -name salvium-wallet-gui -print -quit)
+          test -n "$gui_path"
+          file "$gui_path" | grep -E 'ELF 64-bit.*x86-64'
+          file ./verified-daemon/salviumd | grep -E 'ELF 64-bit.*x86-64'
+          mkdir package
+          install -m 0755 "$gui_path" package/salvium-wallet-gui
+          install -m 0755 ./verified-daemon/salviumd package/salviumd
+          package/salviumd --version | grep -F "${DAEMON_TAG#v}"
+          (cd package && zip ../salvium-gui-linux-x64-static.zip salvium-wallet-gui salviumd)
+          test -s salvium-gui-linux-x64-static.zip
+
+      - name: Upload Linux release archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: final-linux-zip
+          path: salvium-gui-linux-x64-static.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  create-release:
+    name: Publish GitHub release
+    runs-on: ubuntu-24.04
+    needs: [package-macos, package-windows, package-linux]
+    permissions:
+      contents: write
+    steps:
+      - name: Download packaged release assets
+        uses: actions/download-artifact@v8
+        with:
+          pattern: final-*
+          path: ./release-assets
+          merge-multiple: true
+
+      - name: Validate release assets
+        run: |
+          set -euo pipefail
+          test -s release-assets/salvium-gui-macos-arm64-unsigned.dmg
+          test -s release-assets/salvium-gui-windows-x64.zip
+          test -s release-assets/salvium-gui-linux-x64-static.zip
+          sha256sum release-assets/*
+
+      - name: Create release notes
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: printf '%s\n' "$RELEASE_NOTES" > release_body.md
 
-      - name: Create GitHub Release
+      - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.event.inputs.tag_name }}
+          tag_name: ${{ inputs.tag_name }}
           target_commitish: ${{ github.sha }}
-          name: Release ${{ github.event.inputs.tag_name }}
+          name: Release ${{ inputs.tag_name }}
           body_path: release_body.md
           draft: false
           prerelease: false
           fail_on_unmatched_files: true
           files: |
-            ${{ steps.find_files.outputs.macos_dmg_path }}
-            ${{ steps.find_files.outputs.windows_zip_path }}
-            ${{ steps.find_files.outputs.linux_zip_path }}
+            release-assets/salvium-gui-macos-arm64-unsigned.dmg
+            release-assets/salvium-gui-windows-x64.zip
+            release-assets/salvium-gui-linux-x64-static.zip
