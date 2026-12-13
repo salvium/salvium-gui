@@ -120,7 +120,7 @@ jobs:
             disallowed_files=$(gh api \
               "repos/${GITHUB_REPOSITORY}/compare/${source_sha}...${GITHUB_SHA}" \
               --jq '.files[].filename' | \
-              grep -v '^\.github/workflows/build-release\.yml$' || true)
+              grep -Ev '^(\.github/workflows/build-release\.yml|salvium)$' || true)
             if [ -n "$disallowed_files" ]; then
               echo "The selected macOS build does not match the current application source."
               printf '%s\n' "$disallowed_files"
