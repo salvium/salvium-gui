@@ -460,8 +460,10 @@ ApplicationWindow {
     }
 
     function onUriHandler(uri){
-        if(uri.startsWith("salvium://")){
-            var address = uri.substring("salvium://".length);
+        if(uri.startsWith("salvium:")){
+            var address = uri.substring("salvium:".length);
+            if (address.startsWith("//"))
+                address = address.substring(2);
 
             var params = {}
             if(address.length === 0) return;

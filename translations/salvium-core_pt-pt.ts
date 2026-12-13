@@ -1464,12 +1464,12 @@ A mineração também oferece uma pequena chance de ganhar algumas SALs. Seu com
     </message>
     <message>
         <location filename="src/qt/TailsOS.cpp" line="45"/>
-        <source>Monero GUI has detected that Tails persistence is currently disabled. Any configurations you make inside the Monero GUI will not be saved.
+        <source>Salvium GUI has detected that Tails persistence is currently disabled. Any configurations you make inside the Salvium GUI will not be saved.
 
 In addition, make sure to not save your wallet on the filesystem, as it will be lost at shutdown.
 
 To enable Tails persistence, setup an encrypted volume and restart Tails. To gain a startup menu item, enable the Tails &amp;quot;dotfiles&amp;quot; feature.</source>
-        <translation>A GUI do Monero detectou que a persistência do Tails está atualmente desativada. Quaisquer configurações feitas dentro da GUI do Monero não serão salvas.
+        <translation>A GUI do Salvium detectou que a persistência do Tails está atualmente desativada. Quaisquer configurações feitas dentro da GUI do Salvium não serão salvas.
 
 Além disso, certifique-se de não salvar sua carteira no sistema de arquivos, pois ela será perdida no desligamento.
 
@@ -1477,8 +1477,8 @@ Para ativar a persistência do Tails, configure um volume criptografado e reinic
     </message>
     <message>
         <location filename="src/qt/TailsOS.cpp" line="65"/>
-        <source>Monero GUI</source>
-        <translation>GUI do Monero</translation>
+        <source>Salvium GUI</source>
+        <translation>GUI do Salvium</translation>
     </message>
     <message>
         <location filename="src/qt/TailsOS.cpp" line="66"/>
@@ -3107,8 +3107,8 @@ Mensagem de confirmação:
     </message>
     <message>
         <location filename="pages/Transfer.qml" line="1053"/>
-        <source>Monero sent successfully</source>
-        <translation>Monero enviado com sucesso</translation>
+        <source>Salvium sent successfully</source>
+        <translation>Salvium enviado com sucesso</translation>
     </message>
     <message>
         <location filename="pages/Transfer.qml" line="1072"/>

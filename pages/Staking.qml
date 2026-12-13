@@ -293,9 +293,9 @@ Rectangle {
                                   qsTr("Staking locks your SAL1 for 21,600 blocks (about 30 days) to earn rewards. ") + translationManager.emptyString +
                                   qsTr("This lock is non-reversible. Stakers currently receive 20% of block rewards, ") + translationManager.emptyString +
                                   qsTr("shared proportionally. Learn more at ") + translationManager.emptyString +
-                                  "<a href='https://salvium.io/staking'>https://salvium.io/staking</a>."
+                                  "<a href='https://docs.salvium.network/'>https://docs.salvium.network/</a>."
                             visible: true
-                            onLinkActivated: Qt.openUrlExternally("https://salvium.io/staking")
+                            onLinkActivated: Qt.openUrlExternally("https://docs.salvium.network/")
                         }
                     }
     }

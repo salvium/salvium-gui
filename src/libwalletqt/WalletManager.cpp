@@ -64,7 +64,7 @@ public:
       m_phelper.onPassphraseEntered(passphrase, enter_on_device, entry_abort);
   }
 
-  virtual Monero::optional<std::string> onDevicePassphraseRequest(bool & on_device) override
+  Monero::optional<std::string> onDevicePassphraseRequest(bool& on_device) override
   {
       qDebug() << __FUNCTION__;
       return m_phelper.onDevicePassphraseRequest(on_device);
@@ -471,15 +471,22 @@ QUrl WalletManager::localPathToUrl(const QString &path) const
 
 double WalletManager::getPasswordStrength(const QString &password) const
 {
+    // The estimator performs work for every password substring. Keep this UI
+    // helper responsive when text is pasted into the password field.
+    constexpr int maxPasswordLength = 512;
+    if (password.size() > maxPasswordLength)
+        return 0.0;
+
     static const char *local_dict[] = {
-        "monero", "fluffypony", NULL
+        "salvium", "salviumwallet", NULL
     };
 
     if (!ZxcvbnInit("zxcvbn.dict")) {
         fprintf(stderr, "Failed to open zxcvbn.dict\n");
         return 0.0;
     }
-    double e = ZxcvbnMatch(password.toStdString().c_str(), local_dict, NULL);
+    const QByteArray passwordUtf8 = password.toUtf8();
+    double e = ZxcvbnMatch(passwordUtf8.constData(), local_dict, NULL);
     ZxcvbnUnInit();
     return e;
 }

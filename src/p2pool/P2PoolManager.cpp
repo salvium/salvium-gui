@@ -27,9 +27,6 @@
 // THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "P2PoolManager.h"
-#include "net/http_client.h"
-#include "common/util.h"
-#include "qt/utils.h"
 #include <QElapsedTimer>
 #include <QFile>
 #include <QMutexLocker>
@@ -40,6 +37,7 @@
 #include <QtConcurrent/QtConcurrent>
 #include <QApplication>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QMap>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -51,210 +49,16 @@
 #define Q_OS_MACOS_AARCH64
 #endif
 
-namespace
-{
-    const QString P2POOL_PROJECT_ID = "80288850";
-    const QString P2POOL_PACKAGE = "p2pool-salvium";
-    const QString P2POOL_DEFAULT_VERSION = "v4.27";
-
-    QString p2poolArchiveSuffix()
-    {
-    #ifdef Q_OS_WIN
-        return "windows-x64.zip";
-    #elif defined(Q_OS_LINUX)
-        return "linux-x64-static.tar.gz";
-    #elif defined(Q_OS_MACOS_AARCH64)
-        return "macos-aarch64.tar.gz";
-    #elif defined(Q_OS_MACOS)
-        return "macos-x64.tar.gz";
-    #else
-        return "";
-    #endif
-    }
-
-    QString p2poolArchiveName(const QString &version)
-    {
-        const QString suffix = p2poolArchiveSuffix();
-        if (suffix.isEmpty()) {
-            return "";
-        }
-        return QString("%1-%2-%3").arg(P2POOL_PACKAGE, version, suffix);
-    }
-
-    QUrl p2poolDownloadUrl(const QString &version)
-    {
-        const QString archiveName = p2poolArchiveName(version);
-        if (archiveName.isEmpty()) {
-            return {};
-        }
-        return QUrl(QString("https://gitlab.com/api/v4/projects/%1/packages/generic/%2/%3/%4")
-                        .arg(P2POOL_PROJECT_ID, P2POOL_PACKAGE, version, archiveName));
-    }
-
-    QUrl p2poolLatestReleaseUrl()
-    {
-        return QUrl(QString("https://gitlab.com/api/v4/projects/%1/releases?per_page=1").arg(P2POOL_PROJECT_ID));
-    }
-
-    std::string requestTarget(const QUrl &url)
-    {
-        QString target = url.path();
-        const QString query = url.query(QUrl::FullyEncoded);
-        if (!query.isEmpty()) {
-            target += "?" + query;
-        }
-        return target.toStdString();
-    }
-
-    bool httpGet(const QUrl &url, epee::net_utils::http::http_simple_client &http_client, const epee::net_utils::http::http_response_info **response)
-    {
-        std::string userAgent = randomUserAgent().toStdString();
-        std::chrono::milliseconds timeout = std::chrono::seconds(10);
-        http_client.set_server(url.host().toStdString(), "443", {});
-        return http_client.invoke_get(requestTarget(url), timeout, {}, response, {{"User-Agent", userAgent}});
-    }
-}
-
 void P2PoolManager::download() {
-    downloadVersion(P2POOL_DEFAULT_VERSION);
+    m_scheduler.run([this] { emit p2poolDownloadFailure(BinaryNotAvailable); });
 }
 
 void P2PoolManager::update() {
-    QString latestVersion;
-    {
-        QMutexLocker locker(&m_latestVersionMutex);
-        latestVersion = m_latestVersion;
-    }
-
-    const QString version = latestVersion.isEmpty() ? P2POOL_DEFAULT_VERSION : latestVersion;
-    downloadVersion(version);
-}
-
-void P2PoolManager::downloadVersion(const QString &version) {
-    m_scheduler.run([this, version] {
-        QUrl url = p2poolDownloadUrl(version);
-        const QString archiveName = p2poolArchiveName(version);
-        const QString fileName = m_p2poolPath + "/" + archiveName;
-        if (!url.isValid() || archiveName.isEmpty()) {
-            emit p2poolDownloadFailure(BinaryNotAvailable);
-            return;
-        }
-
-        QFile file(fileName);
-        epee::net_utils::http::http_simple_client http_client;
-        const epee::net_utils::http::http_response_info* response = NULL;
-        bool success = httpGet(url, http_client, std::addressof(response));
-        if (success && response->m_response_code == 404) {
-            emit p2poolDownloadFailure(BinaryNotAvailable);
-            return;
-        } else if (success && response->m_response_code == 302) {
-            epee::net_utils::http::fields_list fields = response->m_header_info.m_etc_fields;
-            for (std::pair<std::string, std::string> i : fields) {
-                if (i.first == "Location") {
-                    url = QString::fromStdString(i.second);
-                    http_client.set_server(url.host().toStdString(), "443", {});
-                    http_client.wipe_response();
-                    success = httpGet(url, http_client, std::addressof(response));
-                }
-            }
-        }
-        if (!success) {
-            emit p2poolDownloadFailure(ConnectionIssue);
-        }
-        else {
-            std::string stringData = response->m_body;
-            QByteArray data(stringData.c_str(), stringData.length());
-            if (!file.open(QIODevice::WriteOnly)) {
-                emit p2poolDownloadFailure(InstallationFailed);
-                return;
-            }
-
-            file.write(data);
-            file.close();
-
-            // Optional integrity check (disabled):
-            // QByteArray hashData = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
-            // QString hash = hashData.toHex();
-            // if (hash != validHash) {
-            //     emit p2poolDownloadFailure(HashVerificationFailed);
-            //     return;
-            // }
-
-            int extractResult;
-            if (fileName.endsWith(".zip")) {
-                extractResult = QProcess::execute("tar", {"-xf", fileName, "-C", m_p2poolPath});
-            } else {
-                extractResult = QProcess::execute("tar", {"-xzf", fileName, "-C", m_p2poolPath});
-            }
-
-            QFile::remove(fileName);
-
-            if (extractResult != 0) {
-                emit p2poolDownloadFailure(InstallationFailed);
-                return;
-            }
-
-            #ifdef Q_OS_WIN
-            if (!QFileInfo(m_p2pool).isFile()) {
-                const QString extractedP2Pool = m_p2poolPath + "/Release/p2pool-salvium.exe";
-                if (QFileInfo(extractedP2Pool).isFile()) {
-                    QFile::remove(m_p2pool);
-                    QFile::rename(extractedP2Pool, m_p2pool);
-                }
-            }
-            #endif
-
-            if (isInstalled()) {
-                QFile versionFile(m_p2poolPath + "/p2pool-salvium.version");
-                if (versionFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-                    QTextStream out(&versionFile);
-                    out << version << "\n";
-                }
-                emit p2poolDownloadSuccess();
-            }
-            else {
-                emit p2poolDownloadFailure(InstallationFailed);
-            }
-        }
-    });
-    return;
+    m_scheduler.run([this] { emit p2poolDownloadFailure(BinaryNotAvailable); });
 }
 
 void P2PoolManager::checkForUpdates() {
-    m_scheduler.run([this] {
-        epee::net_utils::http::http_simple_client http_client;
-        const epee::net_utils::http::http_response_info* response = NULL;
-        bool success = httpGet(p2poolLatestReleaseUrl(), http_client, std::addressof(response));
-        if (!success || !response || response->m_response_code != 200) {
-            emit p2poolUpdateCheckFailure();
-            return;
-        }
-
-        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(response->m_body));
-        if (!doc.isArray() || doc.array().isEmpty() || !doc.array().first().isObject()) {
-            emit p2poolUpdateCheckFailure();
-            return;
-        }
-
-        const QString latestVersion = doc.array().first().toObject().value("tag_name").toString();
-        if (latestVersion.isEmpty()) {
-            emit p2poolUpdateCheckFailure();
-            return;
-        }
-
-        {
-            QMutexLocker locker(&m_latestVersionMutex);
-            m_latestVersion = latestVersion;
-        }
-
-        const QString installedVersion = currentVersion();
-        if (installedVersion != latestVersion) {
-            emit p2poolUpdateAvailable(installedVersion, latestVersion);
-        }
-        else {
-            emit p2poolUpdateNotAvailable(installedVersion);
-        }
-    });
+    m_scheduler.run([this] { emit p2poolUpdateCheckFailure(); });
 }
 
 bool P2PoolManager::isInstalled() const {
@@ -294,6 +98,7 @@ QString P2PoolManager::currentVersion() const {
 }
 
 void P2PoolManager::getStatus() {
+    constexpr qint64 maxStatsSize = 64 * 1024;
     QString statsPath = m_p2poolPath + "/stats/local/miner";
     bool status = true;
     if (!QFileInfo(statsPath).isFile() || !started)
@@ -303,12 +108,20 @@ void P2PoolManager::getStatus() {
         return;
     }
     QFile statsFile(statsPath);
-    statsFile.open(QIODevice::ReadOnly);
-    QTextStream statsOut(&statsFile);
-    QByteArray data;
-    statsOut >> data;
+    if (statsFile.size() < 0 || statsFile.size() > maxStatsSize ||
+        !statsFile.open(QIODevice::ReadOnly)) {
+        emit p2poolStatus(false, 0);
+        return;
+    }
+    const QByteArray data = statsFile.read(maxStatsSize + 1);
     statsFile.close();
-    QJsonDocument json = QJsonDocument::fromJson(data);
+    QJsonParseError parseError;
+    QJsonDocument json = QJsonDocument::fromJson(data, &parseError);
+    if (data.size() > maxStatsSize || parseError.error != QJsonParseError::NoError ||
+        !json.isObject()) {
+        emit p2poolStatus(false, 0);
+        return;
+    }
     QJsonObject jsonObj = json.object();
     int hashrate = jsonObj.value("current_hashrate").toInt();
     emit p2poolStatus(status, hashrate);
@@ -322,7 +135,6 @@ bool P2PoolManager::start(const QString &flags, const QString &address, const QS
 
     // Custom startup flags for p2pool
     foreach (const QString &str, flags.split(" ")) {
-          qDebug() << QString(" [%1] ").arg(str);
           if (!str.isEmpty())
             arguments << str;
     }
@@ -359,7 +171,6 @@ bool P2PoolManager::start(const QString &flags, const QString &address, const QS
     }
 
     qDebug() << "starting p2pool " + m_p2pool;
-    qDebug() << "With command line arguments " << arguments;
 
     QMutexLocker locker(&m_p2poolMutex);
 
@@ -407,14 +218,6 @@ void P2PoolManager::exit()
             }
         }
 
-        if (started) {
-        #ifdef Q_OS_WIN
-            QProcess::execute("taskkill",  {"/F", "/IM", QFileInfo(m_p2pool).fileName()});
-        #else
-            QProcess::execute("pkill", {"-x", QFileInfo(m_p2pool).fileName()});
-        #endif
-        }
-
         started = false;
         m_p2poold.reset();
     }
@@ -430,17 +233,20 @@ P2PoolManager::P2PoolManager(QObject *parent)
     , m_scheduler(this)
 {
     started = false;
-    // Platform dependent path to p2pool
+    const QString bundledPath = QApplication::applicationDirPath();
+    const QString writablePath = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/p2pool";
 #ifdef Q_OS_WIN
-    m_p2poolPath = QApplication::applicationDirPath() + "/p2pool";
-    if (!QDir(m_p2poolPath).exists()) {
-        QDir().mkdir(m_p2poolPath);
-    }
-    m_p2pool = m_p2poolPath + "/p2pool-salvium.exe";
+    const QString executableName = "p2pool-salvium.exe";
 #elif defined(Q_OS_UNIX)
-    m_p2poolPath = QApplication::applicationDirPath();
-    m_p2pool = m_p2poolPath + "/p2pool-salvium";
+    const QString executableName = "p2pool-salvium";
 #endif
+    if (QFileInfo(bundledPath + "/" + executableName).isFile()) {
+        m_p2poolPath = bundledPath;
+    } else {
+        m_p2poolPath = writablePath;
+        QDir().mkpath(m_p2poolPath);
+    }
+    m_p2pool = m_p2poolPath + "/" + executableName;
     if (m_p2pool.length() == 0) {
         qCritical() << "no p2pool binary defined for current platform";
     }

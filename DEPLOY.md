@@ -6,7 +6,7 @@ Use macOS 10.12 - 10.13 for better backwards compability.
 
 2. Get the latest LTS from here: https://www.qt.io/offline-installers and install
 
-3. `git clone --recursive -b v0.X.Y.Z --depth 1 https://github.com/monero-project/monero-gui` 
+3. `git clone --recursive -b v0.X.Y.Z --depth 1 https://github.com/salvium/salvium-gui`
 
 4. Compile `salvium-wallet-gui.app`
 
@@ -17,7 +17,7 @@ make
 make deploy
 ```
 
-5. Replace the `monerod` binary inside `salvium-wallet-gui.app/Contents/MacOS/` with one built using deterministic builds / gitian.
+5. Replace the `salviumd` binary inside `salvium-wallet-gui.app/Contents/MacOS/` with one built using deterministic builds / gitian.
 
 ## Codesigning and notarizing
 
@@ -38,13 +38,13 @@ make deploy
 
 You can check if this step worked by using `codesign -dvvv salvium-wallet-gui.app`
 
-3. `hdiutil create -fs HFS+ -srcfolder monero-gui-v0.X.Y.Z -volname salvium-wallet-gui monero-gui-mac-x64-v0.X.Y.Z.dmg`
+3. `hdiutil create -fs HFS+ -srcfolder salvium-gui-v0.X.Y.Z -volname salvium-wallet-gui salvium-gui-mac-x64-v0.X.Y.Z.dmg`
 
-4. `xcrun notarytool submit monero-gui-mac-x64-v0.X.Y.Z.dmg --apple-id email@address.org --team-id XXXXXXXXXX`
+4. `xcrun notarytool submit salvium-gui-mac-x64-v0.X.Y.Z.dmg --apple-id email@address.org --team-id XXXXXXXXXX`
 
 5. `xcrun notarytool info aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeee --apple-id email@address.org --team-id XXXXXXXXXX`
 
-6. `xcrun stapler staple -v monero-gui-mac-x64-v0.X.Y.Z.dmg`
+6. `xcrun stapler staple -v salvium-gui-mac-x64-v0.X.Y.Z.dmg`
 
 ## Compile Qt for Apple Silicon
 

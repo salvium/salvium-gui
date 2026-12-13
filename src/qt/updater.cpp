@@ -26,8 +26,8 @@
 // STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF
 // THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-#if defined(_WIN32) && !defined(MONERO_GUI_STATIC)
-    #include <Winsock2.h>
+#if defined(_WIN32)
+    #include <winsock2.h>
 #endif
 
 #include "updater.h"
@@ -39,37 +39,17 @@
 #include "network.h"
 #include "utils.h"
 
-Updater::Updater()
-{
-    m_maintainers.emplace_back(fileGetContents(":/monero/utils/gpg_keys/binaryfate.asc").toStdString());
-    m_maintainers.emplace_back(fileGetContents(":/monero/utils/gpg_keys/fluffypony.asc").toStdString());
-    m_maintainers.emplace_back(fileGetContents(":/monero/utils/gpg_keys/luigi1111.asc").toStdString());
-}
+Updater::Updater() = default;
 
 QByteArray Updater::fetchSignedHash(
     const QString &binaryFilename,
     const QByteArray &hashFromDns,
     QPair<QString, QString> &signers) const
 {
-    static constexpr const char hashesTxtUrl[] = "https://web.getmonero.org/downloads/hashes.txt";
-    static constexpr const char hashesTxtSigUrl[] = "https://web.getmonero.org/downloads/hashes.txt.sig";
-
-    const Network network;
-    std::string hashesTxt = network.get(hashesTxtUrl);
-    std::string hashesTxtSig = network.get(hashesTxtSigUrl);
-
-    const QByteArray signedHash = verifyParseSignedHahes(
-        QByteArray(&hashesTxt[0], hashesTxt.size()),
-        QByteArray(&hashesTxtSig[0], hashesTxtSig.size()),
-        binaryFilename,
-        signers);
-
-    if (signedHash != hashFromDns)
-    {
-        throw std::runtime_error("DNS hash mismatch");
-    }
-
-    return signedHash;
+    Q_UNUSED(binaryFilename)
+    Q_UNUSED(hashFromDns)
+    Q_UNUSED(signers)
+    throw std::runtime_error("signed GUI updates are not configured");
 }
 
 QByteArray Updater::verifyParseSignedHahes(

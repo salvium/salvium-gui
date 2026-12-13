@@ -1464,12 +1464,12 @@ Mining also gives you a small chance to earn some SALs. Your computer will creat
     </message>
     <message>
         <location filename="src/qt/TailsOS.cpp" line="45"/>
-        <source>Monero GUI has detected that Tails persistence is currently disabled. Any configurations you make inside the Monero GUI will not be saved.
+        <source>Salvium GUI has detected that Tails persistence is currently disabled. Any configurations you make inside the Salvium GUI will not be saved.
 
 In addition, make sure to not save your wallet on the filesystem, as it will be lost at shutdown.
 
 To enable Tails persistence, setup an encrypted volume and restart Tails. To gain a startup menu item, enable the Tails &amp;quot;dotfiles&amp;quot; feature.</source>
-        <translation>Monero GUI は、Tails 永続性が現在無効であることを検出しました。 Monero GUI 内で行った構成は保存されません。
+        <translation>Salvium GUI は、Tails 永続性が現在無効であることを検出しました。 Salvium GUI 内で行った構成は保存されません。
 
 また、ウォレットはシャットダウン時に失われるため、ファイルシステムに保存しないようにしてください。
 
@@ -1477,7 +1477,7 @@ Tails の永続性を有効にするには、暗号化されたボリューム�
     </message>
     <message>
         <location filename="src/qt/TailsOS.cpp" line="65"/>
-        <source>Monero GUI</source>
+        <source>Salvium GUI</source>
         <translation>モネロ GUI</translation>
     </message>
     <message>
@@ -3107,7 +3107,7 @@ Confirmation message:
     </message>
     <message>
         <location filename="pages/Transfer.qml" line="1053"/>
-        <source>Monero sent successfully</source>
+        <source>Salvium sent successfully</source>
         <translation>モネロは正常に送信されました</translation>
     </message>
     <message>

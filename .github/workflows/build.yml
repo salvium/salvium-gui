@@ -1,7 +1,11 @@
 name: ci/gh-actions/gui
 
 on:
+  workflow_dispatch:
   push:
+    branches:
+      - master
+  pull_request:
     branches:
       - master
 
@@ -11,7 +15,7 @@ env:
     sudo rm -rf /usr/share/dotnet 2>/dev/null || true
     sudo rm -rf /usr/share/swift 2>/dev/null || true
     sudo rm -rf /usr/share/miniconda 2>/dev/null || true
-  QT_TAG: v5.15.17-lts-lgpl
+  QT_TAG: v5.15.19-lts-lgpl
   QT_PREFIX: ${{ github.workspace }}/qt-install
 
 jobs:
@@ -26,12 +30,12 @@ jobs:
 
       - name: Install dependencies (Homebrew)
         run: |
-          brew install qt@5 boost@1.85 openssl@3 libsodium pkg-config cmake zeromq \
+          brew install qt@5 boost openssl@3 libsodium pkg-config cmake zeromq \
                        hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache unbound libgcrypt libgpg-error
 
       - name: Set up build environment paths
         run: |
-          echo "CMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost@1.85:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
+          echo "CMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
           echo "/opt/homebrew/opt/qt@5/bin" >> $GITHUB_PATH
 
       - name: Configure CMake
@@ -42,8 +46,8 @@ jobs:
                 -D DEV_MODE=OFF \
                 -D MANUAL_SUBMODULES=OFF \
                 -D CMAKE_POLICY_DEFAULT_CMP0074=NEW \
-                -D Boost_INCLUDE_DIR=/opt/homebrew/opt/boost@1.85/include \
-                -D Boost_LIBRARY_DIR=/opt/homebrew/opt/boost@1.85/lib \
+                -D Boost_INCLUDE_DIR=/opt/homebrew/opt/boost/include \
+                -D Boost_LIBRARY_DIR=/opt/homebrew/opt/boost/lib \
                 -D OPENSSL_ROOT_DIR=/opt/homebrew/opt/openssl@3 \
                 -D OPENSSL_INCLUDE_DIR=/opt/homebrew/opt/openssl@3/include \
                 -D OPENSSL_SSL_LIBRARY=/opt/homebrew/opt/openssl@3/lib/libssl.dylib \
@@ -53,7 +57,7 @@ jobs:
                 -D ZMQ_INCLUDE_PATH=/opt/homebrew/opt/zeromq/include \
                 -D ZMQ_LIB=/opt/homebrew/opt/zeromq/lib/libzmq.dylib \
                 -D CMAKE_EXE_LINKER_FLAGS="-L/opt/homebrew/opt/openssl@3/lib" \
-                -D CMAKE_CXX_FLAGS="-I/opt/homebrew/opt/libsodium/include -I/opt/homebrew/opt/libgpg-error/include -I/opt/homebrew/opt/zeromq/include -I/opt/homebrew/opt/boost@1.85/include" \
+                -D CMAKE_CXX_FLAGS="-I/opt/homebrew/opt/libsodium/include -I/opt/homebrew/opt/libgpg-error/include -I/opt/homebrew/opt/zeromq/include -I/opt/homebrew/opt/boost/include" \
                 ../..
         env:
            CMAKE_PREFIX_PATH: ${{ env.CMAKE_PREFIX_PATH }}
@@ -130,13 +134,6 @@ jobs:
     - uses: actions/checkout@v4
       with:
         submodules: recursive
-    - uses: satackey/action-docker-layer-caching@v0.0.11
-      if: "!startsWith(github.ref, 'refs/tags/v')"
-      continue-on-error: true
-      with:
-        key: docker-linux-static-{hash}
-        restore-keys: |
-          docker-linux-static-
     - name: install host dependencies (for xvfb)
       run: sudo apt update && sudo apt -y install xvfb libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xkb1 libxcb-shape0 libxkbcommon-x11-0 libegl1
     - name: free up diskspace
@@ -163,13 +160,6 @@ jobs:
     - uses: actions/checkout@v4
       with:
         submodules: recursive
-    - uses: satackey/action-docker-layer-caching@v0.0.11
-      if: "!startsWith(github.ref, 'refs/tags/v')"
-      continue-on-error: true
-      with:
-        key: docker-android-{hash}
-        restore-keys: |
-          docker-android-
     - name: free up diskspace
       run: ${{env.FREE_DISKSPACE}}
 

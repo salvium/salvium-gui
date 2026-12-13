@@ -17,7 +17,7 @@ jobs:
         arch: [x86_64, aarch64]
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
       with:
         submodules: recursive
 
@@ -25,7 +25,7 @@ jobs:
       run: dnf -y install docker
 
     - name: Setup QEMU
-      uses: docker/setup-qemu-action@v2
+      uses: docker/setup-qemu-action@v3
       with:
         platforms: arm64
 
@@ -43,7 +43,7 @@ jobs:
       run: tar -cvf flatpak-builder.tar .flatpak-builder
 
     - name: Save flatpak-builder
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: flatpak-builder-${{ matrix.arch }}
         path: flatpak-builder.tar
@@ -61,13 +61,13 @@ jobs:
         arch: [x86_64, aarch64]
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
     - name: Install deps
       run: dnf -y install docker
 
     - name: Setup QEMU
-      uses: docker/setup-qemu-action@v2
+      uses: docker/setup-qemu-action@v3
       with:
         platforms: arm64
 
@@ -93,7 +93,7 @@ jobs:
       run: tar -cvf flatpak-builder.tar .flatpak-builder
 
     - name: Save flatpak-builder
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: flatpak-builder-${{ matrix.arch }}
         path: flatpak-builder.tar
@@ -111,20 +111,20 @@ jobs:
         arch: [x86_64, aarch64]
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
       with:
         submodules: recursive
 
     - name: Add version and date
       run: |
-        sed -i 's/<version>/${{ github.event.release.tag_name }}/g' $GITHUB_WORKSPACE/share/io.salvium.Salvium.metainfo.xml
-        sed -i 's/<date>/'"$(date '+%F')"'/g' $GITHUB_WORKSPACE/share/io.salvium.Salvium.metainfo.xml
+        sed -i 's/version="0.0.0"/version="${{ github.event.release.tag_name }}"/' $GITHUB_WORKSPACE/share/io.salvium.Salvium.metainfo.xml
+        sed -i 's/date="1970-01-01"/date="'"$(date '+%F')"'"/' $GITHUB_WORKSPACE/share/io.salvium.Salvium.metainfo.xml
 
     - name: Install deps
       run: dnf -y install docker
 
     - name: Setup QEMU
-      uses: docker/setup-qemu-action@v2
+      uses: docker/setup-qemu-action@v3
       with:
         platforms: arm64
 
@@ -146,20 +146,15 @@ jobs:
         cache: false
 
     - name: Validate AppData
-      working-directory: flatpak_app/files/share/appdata
-      run: appstream-util validate io.salvium.Salvium.appdata.xml
-
-    - name: Delete flatpak-builder
-      uses: geekyeggo/delete-artifact@v2
-      with:
-        name: flatpak-builder-${{ matrix.arch }}
+      working-directory: flatpak_app/files/share/metainfo
+      run: appstream-util validate io.salvium.Salvium.metainfo.xml
 
     - name: Print hashes
       working-directory: flatpak_app/files/bin
       run: |
         echo "Hashes of the ${{ matrix.arch }} binaries:" >> $GITHUB_STEP_SUMMARY
         echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
-        for bin in salvium-blockchain-ancestry salvium-blockchain-depth salvium-blockchain-export salvium-blockchain-import salvium-blockchain-mark-spent-outputs salvium-blockchain-prune salvium-blockchain-prune-known-spent-data salvium-blockchain-stats salvium-blockchain-usage salviumd salvium-gen-ssl-cert salvium-gen-trusted-multisig salvium-wallet-cli salvium-wallet-gui salvium-wallet-rpc p2pool; do sha256sum $bin; done >> $GITHUB_STEP_SUMMARY
+        for bin in salvium-blockchain-ancestry salvium-blockchain-depth salvium-blockchain-export salvium-blockchain-import salvium-blockchain-mark-spent-outputs salvium-blockchain-prune salvium-blockchain-prune-known-spent-data salvium-blockchain-stats salvium-blockchain-usage salviumd salvium-gen-ssl-cert salvium-gen-trusted-multisig salvium-wallet-cli salvium-wallet-gui salvium-wallet-rpc; do sha256sum $bin; done >> $GITHUB_STEP_SUMMARY
         echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
         echo "An example command to check hashes:" >> $GITHUB_STEP_SUMMARY
         echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
