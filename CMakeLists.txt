@@ -75,6 +75,9 @@ add_subdirectory(salvium)
 # Trezor target when it is available.  This is required by depends cross-builds
 # and is a no-op for older Protobuf packages without extra dependencies.
 if(TARGET device_trezor)
+  if(POLICY CMP0079)
+    cmake_policy(SET CMP0079 NEW)
+  endif()
   get_directory_property(PROTOBUF_STATIC_LDFLAGS
     DIRECTORY "${CMAKE_SOURCE_DIR}/salvium"
     DEFINITION PROTOBUF_STATIC_LDFLAGS)
