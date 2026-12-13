@@ -18,14 +18,17 @@ jobs:
       - name: Install dependencies (Homebrew)
         run: |
           brew install qt@5 boost openssl@3 libsodium pkg-config cmake zeromq \
-                       hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache libgcrypt libgpg-error
+                       hidapi libpgm miniupnpc expat libunwind-headers ccache libgcrypt libgpg-error
+
+      - name: Build compatible protocol library
+        run: bash .github/scripts/install-protobuf-macos.sh
 
       - name: Build required resolver library
         run: bash .github/scripts/install-unbound-macos.sh
 
       - name: Set up build environment paths
         run: |
-          echo "CMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:${UNBOUND_ROOT}:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
+          echo "CMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:${PROTOBUF_ROOT}:${UNBOUND_ROOT}:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
           echo "/opt/homebrew/opt/qt@5/bin" >> $GITHUB_PATH
 
       - name: Configure CMake
