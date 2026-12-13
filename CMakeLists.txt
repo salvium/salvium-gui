@@ -69,6 +69,20 @@ endif()
 
 add_subdirectory(salvium)
 
+# Newer static Protobuf releases use Abseil and utf8_range libraries recorded
+# in protobuf.pc.  The core still exposes only libprotobuf.a through its legacy
+# CMake variable, so propagate pkg-config's complete static link set to the
+# Trezor target when it is available.  This is required by depends cross-builds
+# and is a no-op for older Protobuf packages without extra dependencies.
+if(TARGET device_trezor)
+  get_directory_property(PROTOBUF_STATIC_LDFLAGS
+    DIRECTORY "${CMAKE_SOURCE_DIR}/salvium"
+    DEFINITION PROTOBUF_STATIC_LDFLAGS)
+  if(PROTOBUF_STATIC_LDFLAGS)
+    target_link_libraries(device_trezor PUBLIC ${PROTOBUF_STATIC_LDFLAGS})
+  endif()
+endif()
+
 # Boost 1.92 no longer supplies these declarations indirectly when the
 # hardware-wallet sources are compiled with GCC 16. Keep the compatibility
 # include local to that target so the pinned core remains unmodified.
