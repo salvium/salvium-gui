@@ -30,6 +30,7 @@ with tarfile.open(archive, "r:gz") as source:
 PY
 
 cd "${source_dir}/unbound-${version}"
+patch -p1 < "${GITHUB_WORKSPACE}/salvium/contrib/depends/patches/unbound/no-expat.patch"
 ./configure \
   --prefix="${prefix}" \
   --disable-shared \
