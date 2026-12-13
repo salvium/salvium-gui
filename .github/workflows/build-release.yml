@@ -6,6 +6,9 @@ on:
       tag_name:
         description: 'The tag name to create (e.g., v1.0.1)'
         required: true
+      macos_build_run_id:
+        description: 'Successful Apple Silicon build run containing the macOS DMG'
+        required: true
       release_notes:
         description: 'Release notes or description (supports Markdown)'
         required: false
@@ -89,145 +92,93 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  build-macos-app:
-    name: 1. Build GUI App
-    runs-on: macos-15
-    needs: download-daemons
-    env:
-      QT_TAG: v5.15.19-lts-lgpl
-      QT_PREFIX: ${{ github.workspace }}/qt-install
-
-    steps:
-      - name: Free up disk space
-        run: ${{ env.FREE_DISKSPACE }}
-
-      - name: Check out code (with submodules)
-        uses: actions/checkout@v7
-        with:
-          submodules: 'recursive'
-
-      - name: Install GUI build dependencies (Homebrew)
-        run: |
-          brew install boost openssl@3 libsodium pkg-config cmake zeromq \
-                       hidapi libpgm miniupnpc expat libunwind-headers ccache libgcrypt libgpg-error
-
-      - name: Build compatible protocol library
-        run: bash .github/scripts/install-protobuf-macos.sh
-
-      - name: Build required resolver library
-        run: bash .github/scripts/install-unbound-macos.sh
-
-      - name: Clone qt repo
-        run: git clone -b "${{ env.QT_TAG }}" --recursive --depth 1 --shallow-submodules https://github.com/qt/qt5
-
-      - name: Build qt from source
-        run: |
-          cd qt5
-          mkdir build && cd build
-          ../configure -prefix "${{ env.QT_PREFIX }}" -opensource -confirm-license -release -nomake examples -nomake tests -no-rpath \
-                       -skip qtwebengine -skip qt3d -skip qtandroidextras -skip qtcanvas3d -skip qtcharts -skip qtconnectivity \
-                       -skip qtdatavis3d -skip qtdoc -skip qtgamepad -skip qtlocation -skip qtnetworkauth -skip qtpurchasing \
-                       -skip qtscript -skip qtscxml -skip qtsensors -skip qtserialbus -skip qtserialport -skip qtspeech \
-                       -skip qttools -skip qtvirtualkeyboard -skip qtwayland -skip qtwebchannel -skip qtwebsockets \
-                       -skip qtwebview -skip qtwinextras -skip qtx11extras -skip gamepad -skip serialbus -skip location -skip webengine
-          make -j"$(sysctl -n hw.ncpu)"
-          make install
-
-          cd ../qttools/src/linguist/lrelease
-          ../../../../build/qtbase/bin/qmake
-          make -j"$(sysctl -n hw.ncpu)"
-          make install
-
-          cd ../../../../qttools/src/macdeployqt/macdeployqt/
-          ../../../../build/qtbase/bin/qmake
-          make -j"$(sysctl -n hw.ncpu)"
-          make install
-
-      - name: Set up GUI build environment paths
-        run: |
-          echo "CMAKE_PREFIX_PATH=${{ env.QT_PREFIX }}:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:${PROTOBUF_ROOT}:${UNBOUND_ROOT}:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
-          echo "${{ env.QT_PREFIX }}/bin" >> $GITHUB_PATH
-
-      - name: Configure CMake (GUI)
-        run: |
-          mkdir -p build/release
-          cd build/release
-          /opt/homebrew/bin/cmake -D CMAKE_BUILD_TYPE=Release \
-                -D DEV_MODE=OFF \
-                -D MANUAL_SUBMODULES=OFF \
-                -D CMAKE_POLICY_DEFAULT_CMP0074=NEW \
-                -D Boost_INCLUDE_DIR=/opt/homebrew/opt/boost/include \
-                -D Boost_LIBRARY_DIR=/opt/homebrew/opt/boost/lib \
-                -D OPENSSL_ROOT_DIR=/opt/homebrew/opt/openssl@3 \
-                -D OPENSSL_INCLUDE_DIR=/opt/homebrew/opt/openssl@3/include \
-                -D OPENSSL_SSL_LIBRARY=/opt/homebrew/opt/openssl@3/lib/libssl.dylib \
-                -D OPENSSL_CRYPTO_LIBRARY=/opt/homebrew/opt/openssl@3/lib/libcrypto.dylib \
-                -D HIDAPI_INCLUDE_DIR=/opt/homebrew/opt/hidapi/include \
-                -D HIDAPI_LIBRARY=/opt/homebrew/opt/hidapi/lib/libhidapi.dylib \
-                -D ZMQ_INCLUDE_PATH=/opt/homebrew/opt/zeromq/include \
-                -D ZMQ_LIB=/opt/homebrew/opt/zeromq/lib/libzmq.dylib \
-                -D CMAKE_EXE_LINKER_FLAGS="-L/opt/homebrew/opt/openssl@3/lib" \
-                -D CMAKE_CXX_FLAGS="-I/opt/homebrew/opt/libsodium/include -I/opt/homebrew/opt/libgpg-error/include -I/opt/homebrew/opt/zeromq/include -I/opt/homebrew/opt/boost/include" \
-                ../..
-        env:
-           CMAKE_PREFIX_PATH: ${{ env.CMAKE_PREFIX_PATH }}
-
-      - name: Build and Deploy (Make)
-        run: |
-          cd build/release
-          make -j$(sysctl -n hw.ncpu)
-          make deploy
-
-      - name: Test QML
-        run: |
-          cd build/release/bin
-          ./salvium-wallet-gui.app/Contents/MacOS/salvium-wallet-gui --test-qml
-
-      - name: Upload GUI App Artifact (for next job)
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-app-bundle-local
-          path: build/release/bin/salvium-wallet-gui.app
-          retention-days: 1
-
   bundle-macos-release:
-    name: 2. Create Final macOS DMG
-    runs-on: macos-15
-    needs:
-      - download-daemons
-      - build-macos-app
+    name: Package verified macOS ARM64 build
+    runs-on: macos-15-intel
+    needs: download-daemons
+    permissions:
+      actions: read
+      contents: read
 
     steps:
-      - name: Download Static Daemon
+      - name: Validate source macOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACOS_BUILD_RUN_ID: ${{ github.event.inputs.macos_build_run_id }}
+        run: |
+          set -euo pipefail
+          run_api="repos/${GITHUB_REPOSITORY}/actions/runs/${MACOS_BUILD_RUN_ID}"
+          conclusion=$(gh api "$run_api" --jq '.conclusion')
+          source_sha=$(gh api "$run_api" --jq '.head_sha')
+          source_repo=$(gh api "$run_api" --jq '.head_repository.full_name')
+          workflow_path=$(gh api "$run_api" --jq '.path')
+          test "$conclusion" = success
+          test "$source_repo" = "$GITHUB_REPOSITORY"
+          test "$workflow_path" = '.github/workflows/build-macos.yml'
+
+          if [ "$source_sha" != "$GITHUB_SHA" ]; then
+            disallowed_files=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/compare/${source_sha}...${GITHUB_SHA}" \
+              --jq '.files[].filename' | \
+              grep -v '^\.github/workflows/build-release\.yml$' || true)
+            if [ -n "$disallowed_files" ]; then
+              echo "The selected macOS build does not match the current application source."
+              printf '%s\n' "$disallowed_files"
+              exit 1
+            fi
+          fi
+
+      - name: Download successful macOS ARM64 build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACOS_BUILD_RUN_ID: ${{ github.event.inputs.macos_build_run_id }}
+        run: |
+          gh run download "$MACOS_BUILD_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name salvium-gui-macos-arm64-unsigned \
+            --dir ./source-dmg
+          test -s ./source-dmg/salvium-gui-unsigned.dmg
+
+      - name: Download verified macOS daemon
         uses: actions/download-artifact@v8
         with:
           name: verified-salviumd-macos-arm64
-          path: ./static-daemon
+          path: ./verified-daemon
 
-      - name: Download App Bundle
-        uses: actions/download-artifact@v8
-        with:
-          name: macos-app-bundle-local
-          path: ./salvium-wallet-gui.app
-
-      - name: Replace Daemon with Static Version
+      - name: Replace daemon and create final DMG
         run: |
-          cp ./static-daemon/salviumd ./salvium-wallet-gui.app/Contents/MacOS/salviumd
+          set -euo pipefail
+          test -s ./verified-daemon/salviumd
+          file ./verified-daemon/salviumd | grep -F 'arm64'
 
-      - name: Ensure GUI Executable has Execute Permissions
-        run: |
+          mount_point="${RUNNER_TEMP}/salvium-gui-source"
+          mkdir -p "$mount_point"
+          hdiutil attach ./source-dmg/salvium-gui-unsigned.dmg \
+            -nobrowse -readonly -mountpoint "$mount_point"
+          trap 'hdiutil detach "$mount_point" || true' EXIT
+
+          app_path=$(find "$mount_point" -maxdepth 2 -type d \
+            -name 'salvium-wallet-gui.app' -print -quit)
+          test -n "$app_path"
+          ditto "$app_path" ./salvium-wallet-gui.app
+          hdiutil detach "$mount_point"
+          trap - EXIT
+
+          install -m 0755 ./verified-daemon/salviumd \
+            ./salvium-wallet-gui.app/Contents/MacOS/salviumd
           chmod +x ./salvium-wallet-gui.app/Contents/MacOS/salvium-wallet-gui
-          chmod +x ./salvium-wallet-gui.app/Contents/MacOS/salviumd
+          hdiutil create -fs HFS+ \
+            -srcfolder ./salvium-wallet-gui.app \
+            -volname "salvium-gui" \
+            salvium-gui-macos-arm64-unsigned.dmg
+          test -s salvium-gui-macos-arm64-unsigned.dmg
 
-      - name: Create unsigned .dmg
-        run: |
-          hdiutil create -fs HFS+ -srcfolder ./salvium-wallet-gui.app -volname "salvium-gui" salvium-gui-unsigned.dmg
-
-      - name: Upload Final DMG Artifact
+      - name: Upload final macOS DMG
         uses: actions/upload-artifact@v7
         with:
           name: final-macos-dmg
-          path: salvium-gui-unsigned.dmg
+          path: salvium-gui-macos-arm64-unsigned.dmg
+          if-no-files-found: error
           retention-days: 1
 
   build-windows:
