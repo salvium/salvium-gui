@@ -2484,7 +2484,7 @@ ApplicationWindow {
     }
 
     function checkUpdates() {
-        const version = Version.GUI_VERSION.match(/\d+\.\d+\.\d+\.\d+/);
+        const version = Version.GUI_VERSION.match(/\d+\.\d+\.\d+(?:[a-z])?/i);
         if (version) {
             walletManager.checkUpdatesAsync("salvium-gui", "gui", getBuildTag(), version[0]);
         } else {
