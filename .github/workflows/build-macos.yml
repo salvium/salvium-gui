@@ -2,8 +2,6 @@ name: Build macOS (Apple Silicon)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ master ]
 
 jobs:
   build-macos-arm64:
