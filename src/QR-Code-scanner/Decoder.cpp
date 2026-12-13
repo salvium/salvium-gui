@@ -28,6 +28,7 @@
 
 #include "Decoder.h"
 
+#include <algorithm>
 #include <limits>
 
 #include "quirc.h"
@@ -48,11 +49,15 @@ QrDecoder::~QrDecoder()
 
 std::vector<std::string> QrDecoder::decode(const QImage &image)
 {
-    if (image.format() == QImage::Format_Grayscale8)
+    if (image.isNull())
+        return {};
+    const QImage bounded = image.width() > 4096 || image.height() > 4096
+        ? image.scaled(4096, 4096, Qt::KeepAspectRatio, Qt::FastTransformation) : image;
+    if (bounded.format() == QImage::Format_Grayscale8)
     {
-        return decodeGrayscale8(image);
+        return decodeGrayscale8(bounded);
     }
-    return decodeGrayscale8(image.convertToFormat(QImage::Format_Grayscale8));
+    return decodeGrayscale8(bounded.convertToFormat(QImage::Format_Grayscale8));
 }
 
 std::vector<std::string> QrDecoder::decodeGrayscale8(const QImage &image)
@@ -67,11 +72,9 @@ std::vector<std::string> QrDecoder::decodeGrayscale8(const QImage &image)
     {
         throw std::runtime_error("QUIRC: failed to get image buffer");
     }
-#if QT_VERSION >= QT_VERSION_CHECK(5, 10, 0)
-    std::copy(image.constBits(), image.constBits() + image.sizeInBytes(), rawImage);
-#else
-    std::copy(image.constBits(), image.constBits() + image.byteCount(), rawImage);
-#endif
+    // QImage rows can contain padding; quirc stores only width * height bytes.
+    for (int row = 0; row < image.height(); ++row)
+        std::copy_n(image.constScanLine(row), image.width(), rawImage + row * image.width());
     quirc_end(m_qr);
 
     const int count = quirc_count(m_qr);

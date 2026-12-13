@@ -37,6 +37,11 @@ using epee::net_utils::http::fields_list;
 using epee::net_utils::http::http_response_info;
 using epee::net_utils::http::abstract_http_client;
 
+namespace
+{
+constexpr std::size_t MAX_HTTP_RESPONSE_SIZE = 1024 * 1024;
+}
+
 HttpClient::HttpClient(QObject *parent /* = nullptr */)
     : QObject(parent)
     , m_cancel(false)
@@ -75,6 +80,12 @@ bool HttpClient::on_header(const http_response_info &headers)
     m_contentLength = contentLength;
     emit contentLengthChanged();
 
+    if (contentLength > MAX_HTTP_RESPONSE_SIZE)
+    {
+        qWarning() << "HTTP response exceeds the wallet data limit";
+        return false;
+    }
+
     m_received = 0;
     emit receivedChanged();
 
@@ -85,6 +96,13 @@ bool HttpClient::handle_target_data(std::string &piece_of_transfer)
 {
     if (m_cancel.exchange(false))
     {
+        return false;
+    }
+
+    if (m_received > MAX_HTTP_RESPONSE_SIZE ||
+        piece_of_transfer.size() > MAX_HTTP_RESPONSE_SIZE - m_received)
+    {
+        qWarning() << "HTTP response exceeds the wallet data limit";
         return false;
     }
 
@@ -144,7 +162,10 @@ QString Network::get(
     const QString &contentType /* = {} */) const
 {
     const QUrl urlParsed(url);
-    httpClient->set_server(urlParsed.host().toStdString(), urlParsed.scheme() == "https" ? "443" : "80", {});
+    // Pass the complete URL so explicit HTTPS keeps certificate verification
+    // and cannot be downgraded. Plain HTTP endpoints retain TLS-first fallback.
+    if (!httpClient->set_server(url.toStdString(), {}))
+        return "invalid URL";
 
     const QString uri = (urlParsed.hasQuery() ? urlParsed.path() + "?" + urlParsed.query() : urlParsed.path());
     const http_response_info *pri = NULL;

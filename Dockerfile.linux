@@ -1,7 +1,7 @@
 FROM ubuntu:22.04
 
 ARG THREADS=1
-ARG QT_VERSION=v5.15.18-lts-lgpl
+ARG QT_VERSION=v5.15.19-lts-lgpl
 ARG DEBIAN_FRONTEND=noninteractive
 
 ENV CFLAGS="-fPIC"
@@ -134,11 +134,11 @@ RUN git clone -b VER-2-10-2 --depth 1 https://gitlab.freedesktop.org/freetype/fr
     make -j$THREADS install && \
     rm -rf $(pwd)
 
-RUN wget https://github.com/libexpat/libexpat/releases/download/R_2_4_8/expat-2.4.8.tar.bz2 && \
-    echo "a247a7f6bbb21cf2ca81ea4cbb916bfb9717ca523631675f99b3d4a5678dcd16 expat-2.4.8.tar.bz2" | sha256sum -c && \
-    tar -xf expat-2.4.8.tar.bz2 && \
-    rm expat-2.4.8.tar.bz2 && \
-    cd expat-2.4.8 && \
+RUN wget https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.bz2 && \
+    echo "e4fad0deffe151dbb4ba23226211a4c607765bebfbe02772db3644a928482777 expat-2.11.0.tar.bz2" | sha256sum -c && \
+    tar -xf expat-2.11.0.tar.bz2 && \
+    rm expat-2.11.0.tar.bz2 && \
+    cd expat-2.11.0 && \
     ./configure --enable-static --disable-shared --prefix=/usr && \
     make -j$THREADS && \
     make -j$THREADS install && \
@@ -160,9 +160,9 @@ RUN git clone -b release-64-2 --depth 1 https://github.com/unicode-org/icu && \
     make -j$THREADS install && \
     rm -rf $(pwd)
 
-ARG BOOST_VERSION=1_91_0
-ARG BOOST_VERSION_DOT=1.91.0
-ARG BOOST_HASH=de5e6b0e4913395c6bdfa90537febd9028ea4c0735d2cdb0cd9b45d5f51264f5
+ARG BOOST_VERSION=1_92_0
+ARG BOOST_VERSION_DOT=1.92.0
+ARG BOOST_HASH=5c1d40cb8e19adbf740a4ec2da35b3e58f3f5804b1dce44deb53df72193cbc6c
 COPY salvium/contrib/depends/patches/boost/gcc15-wchar-from-mb-init.patch /tmp/boost-gcc15-wchar-from-mb-init.patch
 RUN wget https://archives.boost.io/release/${BOOST_VERSION_DOT}/source/boost_${BOOST_VERSION}.tar.bz2 && \
     echo "${BOOST_HASH}  boost_${BOOST_VERSION}.tar.bz2" | sha256sum -c && \
@@ -174,8 +174,8 @@ RUN wget https://archives.boost.io/release/${BOOST_VERSION_DOT}/source/boost_${B
     ./b2 --with-atomic --with-chrono --with-filesystem --with-thread --with-date_time --with-regex --with-serialization --with-program_options --with-locale variant=release link=static runtime-link=shared cflags="${CFLAGS}" cxxflags="${CXXFLAGS}" install -a --prefix=/usr && \
     rm -rf $(pwd)
 
-ARG OPENSSL_VERSION=4.0.1
-ARG OPENSSL_HASH=2db3f3a0d6ea4b59e1f094ace2c8cd536dffb87cdc39084c5afa1e6f7f37dd09
+ARG OPENSSL_VERSION=4.0.4
+ARG OPENSSL_HASH=88224ea8adb1e1802465e2c9095decc7ab8b44b55b9bcf734745bfc2acfa4cd2
 RUN wget -q https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz && \
     echo "${OPENSSL_HASH}  openssl-${OPENSSL_VERSION}.tar.gz" | sha256sum -c && \
     tar -xzf openssl-${OPENSSL_VERSION}.tar.gz && \
@@ -189,8 +189,8 @@ RUN wget -q https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz && 
     make -j$THREADS install_sw && \
     rm -rf $(pwd)
 
-ARG UNBOUND_VERSION=1.25.1
-ARG UNBOUND_HASH=0fe8b6277b0959cfd17562debac0aa5f71e0b02dc4ffa9c60271c583edab586f
+ARG UNBOUND_VERSION=1.26.3
+ARG UNBOUND_HASH=9a5d920d9bfbfda561a9e14fad286f3d76906d037c5a152c75c895539da5df04
 COPY salvium/contrib/depends/patches/unbound/no-expat.patch /tmp/unbound-no-expat.patch
 COPY salvium/contrib/depends/patches/unbound/gcc15-const-correctness.patch /tmp/unbound-gcc15-const-correctness.patch
 RUN wget https://www.nlnetlabs.nl/downloads/unbound/unbound-${UNBOUND_VERSION}.tar.gz && \
@@ -208,20 +208,19 @@ RUN wget https://www.nlnetlabs.nl/downloads/unbound/unbound-${UNBOUND_VERSION}.t
 RUN rm /usr/lib/x86_64-linux-gnu/libX11.a && \
     rm /usr/lib/x86_64-linux-gnu/libXext.a && \
     rm /usr/lib/x86_64-linux-gnu/libX11-xcb.a && \
-    git clone git://code.qt.io/qt/qt5.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qt5.git -b ${QT_VERSION} --depth 1 && \
     cd qt5 && \
-    git clone git://code.qt.io/qt/qtbase.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qtdeclarative.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qtgraphicaleffects.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qtimageformats.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qtmultimedia.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qtquickcontrols.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qtquickcontrols2.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qtsvg.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qttools.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qttranslations.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qtx11extras.git -b ${QT_VERSION} --depth 1 && \
-    git clone git://code.qt.io/qt/qtxmlpatterns.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qtbase.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qtdeclarative.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qtgraphicaleffects.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qtimageformats.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qtmultimedia.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qtquickcontrols.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qtquickcontrols2.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qtsvg.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qttools.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qttranslations.git -b ${QT_VERSION} --depth 1 && \
+    git clone https://code.qt.io/qt/qtx11extras.git -b ${QT_VERSION} --depth 1 && \
     sed -ri s/\(Libs:.*\)/\\1\ -lexpat/ /usr/local/lib/pkgconfig/fontconfig.pc && \
     sed -ri s/\(Libs:.*\)/\\1\ -lz/ /usr/local/lib/pkgconfig/freetype2.pc && \
     sed -ri s/\(Libs:.*\)/\\1\ -lXau/ /usr/local/lib/pkgconfig/xcb.pc && \
@@ -245,44 +244,44 @@ RUN rm /usr/lib/x86_64-linux-gnu/libX11.a && \
     cd ../../../.. && \
     rm -rf $(pwd)
 
-RUN git clone -b v1.0.26 --depth 1 https://github.com/libusb/libusb && \
+RUN git clone -b v1.0.30 --depth 1 https://github.com/libusb/libusb && \
     cd libusb && \
-    git reset --hard 4239bc3a50014b8e6a5a2a59df1fff3b7469543b && \
+    git reset --hard 87a55632db62c9bdc58cd31d3ccfa673f1bb017f && \
     ./autogen.sh --disable-shared --enable-static && \
     make -j$THREADS && \
     make -j$THREADS install && \
     rm -rf $(pwd)
 
-RUN git clone -b hidapi-0.15.0 --depth 1 https://github.com/libusb/hidapi && \
+RUN git clone -b hidapi-0.16.0 --depth 1 https://github.com/libusb/hidapi && \
     cd hidapi && \
-    git reset --hard d6b2a974608dec3b76fb1e36c189f22b9cf3650c && \
+    git reset --hard 750c87abb03282a237297052b84522e6bb3c0616 && \
     ./bootstrap && \
     ./configure --disable-shared --enable-static && \
     make -j$THREADS && \
     make -j$THREADS install && \
     rm -rf $(pwd)
 
-RUN git clone -b v4.3.4 --depth 1 https://github.com/zeromq/libzmq && \
+RUN git clone -b v4.3.5 --depth 1 https://github.com/zeromq/libzmq && \
     cd libzmq && \
-    git reset --hard 4097855ddaaa65ed7b5e8cb86d143842a594eebd && \
+    git reset --hard 622fc6dde99ee172ebaa9c8628d85a7a1995a21d && \
     ./autogen.sh && \
     ./configure --disable-shared --enable-static --disable-libunwind --with-libsodium && \
     make -j$THREADS && \
     make -j$THREADS install && \
     rm -rf $(pwd)
 
-RUN git clone -b libgpg-error-1.45 --depth 1 git://git.gnupg.org/libgpg-error.git && \
+RUN git clone -b libgpg-error-1.61 --depth 1 https://github.com/gpg/libgpg-error.git && \
     cd libgpg-error && \
-    git reset --hard dbac537e5e865fb6f3aa8596d213aa8c47a9dea1 && \
+    git reset --hard 687c9da501c21a64f7dcedfa73146a4670009cea && \
     ./autogen.sh && \
     ./configure --disable-shared --enable-static --disable-doc --disable-tests && \
     make -j$THREADS && \
     make -j$THREADS install && \
     rm -rf $(pwd)
 
-RUN git clone -b libgcrypt-1.10.1 --depth 1 git://git.gnupg.org/libgcrypt.git && \
+RUN git clone -b libgcrypt-1.12.4 --depth 1 https://github.com/gpg/libgcrypt.git && \
     cd libgcrypt && \
-    git reset --hard ae0e567820c37f9640440b3cff77d7c185aa6742 && \
+    git reset --hard 9a53b01742be48c50c3f4340b8e839010bc55d92 && \
     ./autogen.sh && \
     ./configure --disable-shared --enable-static --disable-doc && \
     make -j$THREADS && \

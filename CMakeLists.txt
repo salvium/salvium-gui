@@ -4,9 +4,10 @@ project(salvium-gui)
 message(STATUS "Initiating compile using CMake ${CMAKE_VERSION}")
 
 set(VERSION_MAJOR "1")
-set(VERSION_MINOR "3")
-set(VERSION_REVISION "c")
-set(VERSION "1.${VERSION_MAJOR}.${VERSION_MINOR}${VERSION_REVISION}")
+set(VERSION_MINOR "2")
+set(VERSION_PATCH "0")
+set(VERSION_REVISION "")
+set(VERSION "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}${VERSION_REVISION}")
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -20,7 +21,7 @@ option(STATIC "Link libraries statically, requires static Qt")
 option(USE_DEVICE_TREZOR "Trezor support compilation" ON)
 option(WITH_SCANNER "Enable webcam QR scanner" OFF)
 option(WITH_DESKTOP_ENTRY "Ask to install desktop entry on first startup" ON)
-option(WITH_UPDATER "Regularly check for new updates" ON)
+option(WITH_UPDATER "Regularly check for new updates" OFF)
 option(DEV_MODE "Checkout latest salvium master on build" OFF)
 
 list(INSERT CMAKE_MODULE_PATH 0 "${CMAKE_SOURCE_DIR}/cmake")
@@ -59,7 +60,24 @@ if(NOT MANUAL_SUBMODULES)
   endif()
 endif()
 
+# The pinned core generates its Trezor protobuf sources during configure but
+# expects the ignored output directory to exist already.
+file(MAKE_DIRECTORY "${CMAKE_SOURCE_DIR}/salvium/src/device_trezor/trezor/messages")
+if(USE_DEVICE_TREZOR AND NOT ANDROID)
+  set(ENV{USE_DEVICE_TREZOR_MANDATORY} ON)
+endif()
+
 add_subdirectory(salvium)
+
+# Boost 1.92 no longer supplies these declarations indirectly when the
+# hardware-wallet sources are compiled with GCC 16. Keep the compatibility
+# include local to that target so the pinned core remains unmodified.
+if(TARGET obj_device_trezor AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(obj_device_trezor PRIVATE
+    -includeboost/static_assert.hpp
+    -includeboost/type_traits/is_base_of.hpp)
+endif()
+
 add_subdirectory(external)
 
 set(CMAKE_AUTOMOC ON)
@@ -118,6 +136,7 @@ if(UNIX AND NOT APPLE AND NOT ANDROID)
     if(STATIC)
         find_library(XCB_LIBRARY xcb)
         message(STATUS "Found xcb library: ${XCB_LIBRARY}")
+        find_library(XCB_UTIL_LIBRARY xcb-util REQUIRED)
     endif()
 endif()
 
@@ -127,7 +146,6 @@ set(QT5_LIBRARIES
   Qt5Gui
   Qt5Qml
   Qt5Svg
-  Qt5Xml
 )
 
 if(WITH_SCANNER)
@@ -157,11 +175,6 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(Qt5QmlModels_PKG_CONFIG QUIET Qt5QmlModels)
 if(Qt5QmlModels_PKG_CONFIG_FOUND)
   list(APPEND QT5_LIBRARIES Qt5QmlModels)
-endif()
-
-find_package(Qt5XmlPatterns QUIET)
-if(Qt5XmlPatterns_FOUND)
-  list(APPEND QT5_LIBRARIES Qt5XmlPatterns)
 endif()
 
 foreach(QT5_MODULE ${QT5_LIBRARIES})
@@ -236,7 +249,6 @@ if(STATIC)
   list(APPEND QT5_EXTRA_PATHS ${QT5_PKG_CONFIG_Qt5Qml_PREFIX}/qml/QtQuick/PrivateWidgets)
   list(APPEND QT5_EXTRA_PATHS ${QT5_PKG_CONFIG_Qt5Qml_PREFIX}/qml/QtQuick/Templates.2)
   list(APPEND QT5_EXTRA_PATHS ${QT5_PKG_CONFIG_Qt5Qml_PREFIX}/qml/QtQuick/Window.2)
-  list(APPEND QT5_EXTRA_PATHS ${QT5_PKG_CONFIG_Qt5Qml_PREFIX}/qml/QtQuick/XmlListModel)
 
   message(STATUS "Using QT5_EXTRA_PATHS: '${QT5_EXTRA_PATHS}'")
     
@@ -250,7 +262,6 @@ if(STATIC)
     qmlfolderlistmodelplugin
     qmlsettingsplugin
     qtlabsplatformplugin
-    qmlxmllistmodelplugin
     qquicklayoutsplugin
     modelsplugin
   )

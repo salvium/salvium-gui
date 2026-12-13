@@ -460,8 +460,10 @@ ApplicationWindow {
     }
 
     function onUriHandler(uri){
-        if(uri.startsWith("salvium://")){
-            var address = uri.substring("salvium://".length);
+        if(uri.startsWith("salvium:")){
+            var address = uri.substring("salvium:".length);
+            if (address.startsWith("//"))
+                address = address.substring(2);
 
             var params = {}
             if(address.length === 0) return;
@@ -2484,7 +2486,7 @@ ApplicationWindow {
     }
 
     function checkUpdates() {
-        const version = Version.GUI_VERSION.match(/\d+\.\d+\.\d+\.\d+/);
+        const version = Version.GUI_VERSION.match(/\d+\.\d+\.\d+(?:[a-z])?/i);
         if (version) {
             walletManager.checkUpdatesAsync("salvium-gui", "gui", getBuildTag(), version[0]);
         } else {

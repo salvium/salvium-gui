@@ -146,6 +146,16 @@ target_link_libraries(salvium-wallet-gui
 
 if(X11_FOUND)
     target_link_libraries(salvium-wallet-gui ${X11_LIBRARIES})
+    if(STATIC AND XCB_UTIL_LIBRARY)
+        # Qt's static XCB plugin places libxcb-image after the normal X11
+        # libraries. Load xcb-util in full so its helpers remain available
+        # regardless of the transitive static-library order used by Qt.
+        target_link_libraries(salvium-wallet-gui
+            "-Wl,--whole-archive"
+            ${XCB_UTIL_LIBRARY}
+            "-Wl,--no-whole-archive"
+        )
+    endif()
 endif()
 
 if(WITH_SCANNER)

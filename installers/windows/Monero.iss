@@ -1,7 +1,7 @@
 ; Monero Fluorine Fermi GUI Wallet Installer for Windows
 ; Copyright (c) 2017-2024, The Monero Project
 ; See LICENSE
-#define GuiVersion GetFileVersion("bin\monero-wallet-gui.exe")
+#define GuiVersion GetFileVersion("bin\salvium-wallet-gui.exe")
 
 [Setup]
 AppName=Salvium GUI Wallet
@@ -22,7 +22,7 @@ WizardImageFile=WelcomeImage.bmp
 DisableWelcomePage=no
 LicenseFile=LICENSE
 AppPublisher=Salvium
-AppPublisherURL=https://salvium.io
+AppPublisherURL=https://www.salvium.network
 TimeStampsInUTC=yes
 CompressionThreads=1
 

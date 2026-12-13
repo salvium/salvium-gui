@@ -258,7 +258,8 @@ bool Wallet::init(const QString &daemonAddress, bool trustedDaemon, quint64 uppe
     {
         QMutexLocker locker(&m_proxyMutex);
 
-        if (!m_walletImpl->init(daemonAddress.toStdString(), upperTransactionLimit, m_daemonUsername.toStdString(), m_daemonPassword.toStdString(), false, false, proxyAddress.toStdString()))
+        const bool useSsl = QUrl(daemonAddress).scheme().compare("https", Qt::CaseInsensitive) == 0;
+        if (!m_walletImpl->init(daemonAddress.toStdString(), upperTransactionLimit, m_daemonUsername.toStdString(), m_daemonPassword.toStdString(), useSsl, false, proxyAddress.toStdString()))
         {
             return false;
         }
@@ -539,7 +540,7 @@ void Wallet::setupBackgroundSync(const Wallet::BackgroundSyncType background_syn
     pauseRefresh();
 
     // run inside scheduler because of lag when stopping/starting refresh
-    m_scheduler.run([this, refreshEnabled, background_sync_type, &wallet_password] {
+    m_scheduler.run([this, refreshEnabled, background_sync_type, wallet_password] {
         m_walletImpl->setupBackgroundSync(
             static_cast<Monero::Wallet::BackgroundSyncType>(background_sync_type),
             wallet_password.toStdString(),

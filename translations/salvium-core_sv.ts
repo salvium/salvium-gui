@@ -1464,12 +1464,12 @@ Mining ger dig också en liten chans att tjäna några SALs. Din dator kommer at
     </message>
     <message>
         <location filename="src/qt/TailsOS.cpp" line="45"/>
-        <source>Monero GUI has detected that Tails persistence is currently disabled. Any configurations you make inside the Monero GUI will not be saved.
+        <source>Salvium GUI has detected that Tails persistence is currently disabled. Any configurations you make inside the Salvium GUI will not be saved.
 
 In addition, make sure to not save your wallet on the filesystem, as it will be lost at shutdown.
 
 To enable Tails persistence, setup an encrypted volume and restart Tails. To gain a startup menu item, enable the Tails &amp;quot;dotfiles&amp;quot; feature.</source>
-        <translation>Monero GUI har upptäckt att Tails persistens för närvarande är inaktiverat. Alla konfigurationer du gör inuti Monero GUI kommer inte att sparas.
+        <translation>Salvium GUI har upptäckt att Tails persistens för närvarande är inaktiverat. Alla konfigurationer du gör inuti Salvium GUI kommer inte att sparas.
 
 Se till att inte spara din plånbok i filsystemet, eftersom den kommer att gå förlorad vid avstängning.
 
@@ -1477,8 +1477,8 @@ För att aktivera Tails-beständighet, ställ in en krypterad volym och starta o
     </message>
     <message>
         <location filename="src/qt/TailsOS.cpp" line="65"/>
-        <source>Monero GUI</source>
-        <translation>Monero GUI</translation>
+        <source>Salvium GUI</source>
+        <translation>Salvium GUI</translation>
     </message>
     <message>
         <location filename="src/qt/TailsOS.cpp" line="66"/>
@@ -3107,8 +3107,8 @@ Bekräftelsemeddelande:
     </message>
     <message>
         <location filename="pages/Transfer.qml" line="1053"/>
-        <source>Monero sent successfully</source>
-        <translation>Monero har skickats</translation>
+        <source>Salvium sent successfully</source>
+        <translation>Salvium har skickats</translation>
     </message>
     <message>
         <location filename="pages/Transfer.qml" line="1072"/>

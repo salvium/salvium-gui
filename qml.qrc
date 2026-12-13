@@ -17,9 +17,6 @@
         <file>images/whatIsIcon.png</file>
         <file>images/whatIsIcon@2x.png</file>
         <file>components/MenuButton.qml</file>
-        <file>salvium/utils/gpg_keys/binaryfate.asc</file>
-        <file>salvium/utils/gpg_keys/fluffypony.asc</file>
-        <file>salvium/utils/gpg_keys/luigi1111.asc</file>
         <file>pages/Account.qml</file>
         <file>pages/Advanced.qml</file>
         <file>pages/Transfer.qml</file>
@@ -57,7 +54,6 @@
         <file>images/resizeHovered@2x.png</file>
         <file>images/nextPage.png</file>
         <file>images/nextPage@2x.png</file>
-        <file>lang/languages.xml</file>
         <file>lang/flags/bd.png</file>
         <file>lang/flags/bg.png</file>
         <file>lang/flags/br.png</file>

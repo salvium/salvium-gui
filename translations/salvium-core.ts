@@ -1461,7 +1461,7 @@ Mining also gives you a small chance to earn some SALs. Your computer will creat
     </message>
     <message>
         <location filename="src/qt/TailsOS.cpp" line="45"/>
-        <source>Monero GUI has detected that Tails persistence is currently disabled. Any configurations you make inside the Monero GUI will not be saved.
+        <source>Salvium GUI has detected that Tails persistence is currently disabled. Any configurations you make inside the Salvium GUI will not be saved.
 
 In addition, make sure to not save your wallet on the filesystem, as it will be lost at shutdown.
 
@@ -1470,7 +1470,7 @@ To enable Tails persistence, setup an encrypted volume and restart Tails. To gai
     </message>
     <message>
         <location filename="src/qt/TailsOS.cpp" line="65"/>
-        <source>Monero GUI</source>
+        <source>Salvium GUI</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3080,7 +3080,7 @@ Confirmation message:
     </message>
     <message>
         <location filename="pages/Transfer.qml" line="1053"/>
-        <source>Monero sent successfully</source>
+        <source>Salvium sent successfully</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3358,7 +3358,7 @@ For the case with Spend Proof, you don&apos;t need to specify the recipient addr
     </message>
     <message>
         <location filename="components/UpdateDialog.qml" line="98"/>
-        <source>Please visit getmonero.org for details</source>
+        <source>Please visit www.salvium.network for details</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3753,7 +3753,7 @@ your input may be required.</source>
     </message>
     <message>
         <location filename="wizard/WizardCreateWallet2.qml" line="92"/>
-        <source>For instructions on how to restore this wallet, visit www.getmonero.org and go to Resources &gt; User Guides &gt; &quot;How to restore a wallet from mnemonic seed&quot;. Use only Salvium wallets that are trusted and recommended by the Salvium community (see a list of them in www.getmonero.org/downloads).</source>
+        <source>For instructions on how to restore this wallet, visit docs.salvium.network. Use only Salvium wallets distributed through official Salvium channels.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

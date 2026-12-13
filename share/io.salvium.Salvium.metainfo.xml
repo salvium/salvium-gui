@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+    <id>io.salvium.Salvium</id>
+    <metadata_license>CC0-1.0</metadata_license>
+    <project_license>BSD-3-Clause</project_license>
+    <content_rating type="oars-1.1"/>
+    <developer_name>Salvium</developer_name>
+    <categories>
+        <category>Network</category>
+        <category>Qt</category>
+        <category>Finance</category>
+        <category>Office</category>
+    </categories>
+    <name>Salvium GUI</name>
+    <summary>Desktop wallet for the Salvium network</summary>
+    <description>
+        <p>Salvium GUI is the desktop wallet for managing Salvium accounts,
+        receiving and sending funds, and running a local Salvium node.</p>
+    </description>
+    <launchable type="desktop-id">io.salvium.Salvium.desktop</launchable>
+    <url type="homepage">https://www.salvium.network</url>
+    <url type="bugtracker">https://github.com/salvium/salvium-gui/issues</url>
+    <url type="help">https://docs.salvium.network</url>
+    <url type="contact">https://discord.gg/kmTbGGnp2</url>
+    <url type="contribute">https://github.com/salvium/salvium-gui</url>
+    <releases>
+        <release version="0.0.0" date="1970-01-01"/>
+    </releases>
+    <custom>
+        <value key="flathub::manifest">https://github.com/salvium/salvium-gui/tree/master/share/io.salvium.Salvium.yaml</value>
+    </custom>
+</component>

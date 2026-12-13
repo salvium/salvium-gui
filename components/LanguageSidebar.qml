@@ -29,7 +29,6 @@
 import "../components" as MoneroComponents
 
 import QtQuick 2.9
-import QtQuick.XmlListModel 2.0
 import QtQuick.Layouts 1.2
 import QtQuick.Controls 2.0
 
@@ -170,25 +169,22 @@ Drawer {
         }
     }
 
-    //Flags model
-    XmlListModel {
+    // Supported interface and mnemonic languages are part of the application
+    // release, so keep the model explicit and deterministic.
+    ListModel {
         id: langModel
-        source: "/lang/languages.xml"
-        query: "/languages/language"
-
-        XmlRole { name: "display_name"; query: "@display_name/string()" }
-        XmlRole { name: "locale"; query: "@locale/string()" }
-        XmlRole { name: "wallet_language"; query: "@wallet_language/string()" }
-        XmlRole { name: "flag"; query: "@flag/string()" }
-        // TODO: XmlListModel is read only, we should store current language somewhere else
-        // and set current language accordingly
-        XmlRole { name: "isCurrent"; query: "@enabled/string()" }
-
-        onStatusChanged: {
-            if(status === XmlListModel.Ready){
-                console.log("languages available: ",count);
-            }
-        }
+        ListElement { display_name: "English (US)"; locale: "en_US"; wallet_language: "English"; flag: "/lang/flags/us.png" }
+        ListElement { display_name: "Deutsch"; locale: "de_DE"; wallet_language: "Deutsch"; flag: "/lang/flags/de.png" }
+        ListElement { display_name: "Español"; locale: "es_ES"; wallet_language: "Español"; flag: "/lang/flags/es.png" }
+        ListElement { display_name: "Français"; locale: "fr_FR"; wallet_language: "Français"; flag: "/lang/flags/fr.png" }
+        ListElement { display_name: "Svenska"; locale: "sv_SE"; wallet_language: "English"; flag: "/lang/flags/se.png" }
+        ListElement { display_name: "Bahasa Indonesia"; locale: "id_ID"; wallet_language: "English"; flag: "/lang/flags/id.png" }
+        ListElement { display_name: "Italiano"; locale: "it_IT"; wallet_language: "Italiano"; flag: "/lang/flags/it.png" }
+        ListElement { display_name: "日本語"; locale: "ja_JP"; wallet_language: "日本語"; flag: "/lang/flags/jp.png" }
+        ListElement { display_name: "Nederlands"; locale: "nl_NL"; wallet_language: "Nederlands"; flag: "/lang/flags/nl.png" }
+        ListElement { display_name: "Português (PT)"; locale: "pt-pt_PT"; wallet_language: "Português"; flag: "/lang/flags/pt.png" }
+        ListElement { display_name: "Русский язык"; locale: "ru_RU"; wallet_language: "русский язык"; flag: "/lang/flags/ru.png" }
+        ListElement { display_name: "简体中文 (中国)"; locale: "zh-cn_CN"; wallet_language: "简体中文 (中国)"; flag: "/lang/flags/cn.png" }
     }
 
     function selectCurrentLanguage() {
