@@ -11,18 +11,21 @@ jobs:
 
     steps:
       - name: Check out code (with submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
 
       - name: Install dependencies (Homebrew)
         run: |
           brew install qt@5 boost openssl@3 libsodium pkg-config cmake zeromq \
-                       hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache unbound libgcrypt libgpg-error
+                       hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache libgcrypt libgpg-error
+
+      - name: Build required resolver library
+        run: bash .github/scripts/install-unbound-macos.sh
 
       - name: Set up build environment paths
         run: |
-          echo "CMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
+          echo "CMAKE_PREFIX_PATH=/opt/homebrew/opt/qt@5:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:${UNBOUND_ROOT}:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
           echo "/opt/homebrew/opt/qt@5/bin" >> $GITHUB_PATH
 
       - name: Configure CMake
@@ -151,7 +154,7 @@ jobs:
 #
 #       - name: Upload Artifact (Signed and Notarized .dmg)
 #         if: success()
-#         uses: actions/upload-artifact@v4
+#         uses: actions/upload-artifact@v7
 #         with:
 #           name: salvium-gui-macos-arm64-SIGNED
 #           path: salvium-gui-signed.dmg
@@ -161,7 +164,7 @@ jobs:
 # -----------------------------------------------------------------
       - name: Upload Artifact (Unsigned .dmg)
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: salvium-gui-macos-arm64-unsigned
           path: salvium-gui-unsigned.dmg

@@ -32,7 +32,7 @@ jobs:
         run: ${{ env.FREE_DISKSPACE }}
 
       - name: Check out code (with submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
 
@@ -87,7 +87,7 @@ jobs:
         run: chmod +x ./static-daemon-extracted/salviumd
 
       - name: Upload Static Daemon Artifact (for next job)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: static-salviumd-local
           path: ./static-daemon-extracted/salviumd
@@ -96,7 +96,10 @@ jobs:
       - name: Install GUI build dependencies (Homebrew)
         run: |
           brew install boost openssl@3 libsodium pkg-config cmake zeromq \
-                       hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache unbound libgcrypt libgpg-error
+                       hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache libgcrypt libgpg-error
+
+      - name: Build required resolver library
+        run: bash .github/scripts/install-unbound-macos.sh
 
       - name: Clone qt repo
         run: git clone -b "${{ env.QT_TAG }}" --recursive --depth 1 --shallow-submodules https://github.com/qt/qt5
@@ -126,7 +129,7 @@ jobs:
 
       - name: Set up GUI build environment paths
         run: |
-          echo "CMAKE_PREFIX_PATH=${{ env.QT_PREFIX }}:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
+          echo "CMAKE_PREFIX_PATH=${{ env.QT_PREFIX }}:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:${UNBOUND_ROOT}:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
           echo "${{ env.QT_PREFIX }}/bin" >> $GITHUB_PATH
 
       - name: Configure CMake (GUI)
@@ -165,7 +168,7 @@ jobs:
           ./salvium-wallet-gui.app/Contents/MacOS/salvium-wallet-gui --test-qml
 
       - name: Upload GUI App Artifact (for next job)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-app-bundle-local
           path: build/release/bin/salvium-wallet-gui.app
@@ -178,13 +181,13 @@ jobs:
 
     steps:
       - name: Download Static Daemon
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: static-salviumd-local
           path: ./static-daemon
 
       - name: Download App Bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: macos-app-bundle-local
           path: ./salvium-wallet-gui.app
@@ -203,7 +206,7 @@ jobs:
           hdiutil create -fs HFS+ -srcfolder ./salvium-wallet-gui.app -volname "salvium-gui" salvium-gui-unsigned.dmg
 
       - name: Upload Final DMG Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: final-macos-dmg
           path: salvium-gui-unsigned.dmg
@@ -213,7 +216,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
       - name: Install zip
@@ -254,7 +257,7 @@ jobs:
           echo "ZIP_PATH=${{ env.BIN_DIR_PATH }}/salvium-gui-windows-x64.zip" >> $GITHUB_ENV
 
       - name: Upload Artifact (Zipped Windows Build)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: salvium-gui-windows-x64-zip
           path: ${{ env.ZIP_PATH }}
@@ -263,7 +266,7 @@ jobs:
   docker-linux-static:
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         submodules: recursive
     - name: install host dependencies (for xvfb and zip)
@@ -293,7 +296,7 @@ jobs:
         zip salvium-gui-linux-x64-static.zip salvium-wallet-gui salviumd
         echo "ZIP_PATH=${{ env.BIN_DIR_PATH }}/salvium-gui-linux-x64-static.zip" >> $GITHUB_ENV
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v7
       with:
         name: salvium-gui-linux-x64-static-zip
         path: ${{ env.ZIP_PATH }}
@@ -313,7 +316,7 @@ jobs:
 
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: ./artifacts
 
@@ -323,24 +326,33 @@ jobs:
       - name: Find artifact paths
         id: find_files
         run: |
-          echo "macos_dmg_path=$(find ./artifacts/final-macos-dmg -name '*.dmg' | head -n 1)" >> $GITHUB_OUTPUT
-          echo "windows_zip_path=$(find ./artifacts/salvium-gui-windows-x64-zip -name '*.zip' | head -n 1)" >> $GITHUB_OUTPUT
-          echo "linux_zip_path=$(find ./artifacts/salvium-gui-linux-x64-static-zip -name '*.zip' | head -n 1)" >> $GITHUB_OUTPUT
-          # apk_path removed
+          macos_dmg_path=$(find ./artifacts/final-macos-dmg -type f -name '*.dmg' -print -quit)
+          windows_zip_path=$(find ./artifacts/salvium-gui-windows-x64-zip -type f -name '*.zip' -print -quit)
+          linux_zip_path=$(find ./artifacts/salvium-gui-linux-x64-static-zip -type f -name '*.zip' -print -quit)
+          for artifact in "$macos_dmg_path" "$windows_zip_path" "$linux_zip_path"; do
+            test -n "$artifact" && test -s "$artifact"
+          done
+          {
+            echo "macos_dmg_path=$macos_dmg_path"
+            echo "windows_zip_path=$windows_zip_path"
+            echo "linux_zip_path=$linux_zip_path"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create Release Notes File
         env:
           RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
-        run: echo "$RELEASE_NOTES" > release_body.md
+        run: printf '%s\n' "$RELEASE_NOTES" > release_body.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event.inputs.tag_name }}
+          target_commitish: ${{ github.sha }}
           name: Release ${{ github.event.inputs.tag_name }}
           body_path: release_body.md
           draft: false
           prerelease: false
+          fail_on_unmatched_files: true
           files: |
             ${{ steps.find_files.outputs.macos_dmg_path }}
             ${{ steps.find_files.outputs.windows_zip_path }}

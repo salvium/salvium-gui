@@ -10,8 +10,6 @@ on:
         description: 'Release notes (supports Markdown)'
         required: false
         default: 'New release'
-  push:
-    branches: [ master ]
 
 jobs:
   build-macos-app:
@@ -32,7 +30,7 @@ jobs:
         run: ${{ env.FREE_DISKSPACE }}
 
       - name: Check out code (with submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: 'recursive'
 
@@ -96,7 +94,7 @@ jobs:
 
       - name: Upload Static Daemon Artifact (for next job)
         id: upload_daemon_artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: static-salviumd-local
           path: ./static-daemon-extracted/salviumd
@@ -106,7 +104,10 @@ jobs:
         run: |
           # Install all dependencies *except* qt@5
           brew install boost openssl@3 libsodium pkg-config cmake zeromq \
-                       hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache unbound libgcrypt libgpg-error
+                       hidapi libpgm miniupnpc expat libunwind-headers protobuf ccache libgcrypt libgpg-error
+
+      - name: Build required resolver library
+        run: bash .github/scripts/install-unbound-macos.sh
 
       - name: Clone qt repo
         run: git clone -b "${{ env.QT_TAG }}" --recursive --depth 1 --shallow-submodules https://github.com/qt/qt5
@@ -144,7 +145,7 @@ jobs:
       - name: Set up GUI build environment paths
         run: |
           # Point to the newly built Qt (from QT_PREFIX) and other brew dependencies
-          echo "CMAKE_PREFIX_PATH=${{ env.QT_PREFIX }}:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:/opt/homebrew/opt/unbound:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
+          echo "CMAKE_PREFIX_PATH=${{ env.QT_PREFIX }}:/opt/homebrew/opt/openssl@3:/opt/homebrew/opt/boost:/opt/homebrew/opt/libsodium:/opt/homebrew/opt/miniupnpc:/opt/homebrew/opt/protobuf:${UNBOUND_ROOT}:/opt/homebrew/opt/libgcrypt:/opt/homebrew/opt/libgpg-error:/opt/homebrew/opt/hidapi:/opt/homebrew/opt/zeromq" >> $GITHUB_ENV
           echo "${{ env.QT_PREFIX }}/bin" >> $GITHUB_PATH
 
       - name: Configure CMake (GUI)
@@ -179,7 +180,7 @@ jobs:
           make deploy
 
       - name: Upload GUI App Artifact (for next job)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-app-bundle-local
           path: build/release/bin/salvium-wallet-gui.app
@@ -192,13 +193,13 @@ jobs:
 
     steps:
       - name: Download Static Daemon
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: static-salviumd-local
           path: ./static-daemon
 
       - name: Download App Bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: macos-app-bundle-local
           path: ./salvium-wallet-gui.app
@@ -220,7 +221,7 @@ jobs:
 
       # Upload the final DMG for the release job
       - name: Upload Final DMG Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: final-macos-dmg
           path: salvium-gui-unsigned.dmg
@@ -238,25 +239,29 @@ jobs:
 
     steps:
       - name: Download Final DMG
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: final-macos-dmg
           path: ./release-assets
 
       - name: Display structure
-        run: ls -R ./release-assets
+        run: |
+          ls -R ./release-assets
+          test -s ./release-assets/salvium-gui-unsigned.dmg
 
       - name: Create Release Notes File
         env:
           RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
-        run: echo "$RELEASE_NOTES" > ./release-assets/release_notes.md
+        run: printf '%s\n' "$RELEASE_NOTES" > ./release-assets/release_notes.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event.inputs.tag_name }}
+          target_commitish: ${{ github.sha }}
           name: Release ${{ github.event.inputs.tag_name }}
           body_path: ./release-assets/release_notes.md # Use the file with preserved formatting
           draft: false
           prerelease: false
+          fail_on_unmatched_files: true
           files: ./release-assets/salvium-gui-unsigned.dmg # Attach only the DMG

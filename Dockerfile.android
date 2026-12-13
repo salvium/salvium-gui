@@ -39,7 +39,9 @@ RUN PACKAGE_NAME=android-ndk-r${ANDROID_NDK_REVISION}-linux.zip \
     && unzip -q ${PACKAGE_NAME} \
     && rm -f ${PACKAGE_NAME}
 
-RUN echo y | ${ANDROID_SDK_ROOT}/bin/sdkmanager --sdk_root=${ANDROID_SDK_ROOT} "build-tools;28.0.3" "platforms;${ANDROID_API}" "tools" > /dev/null
+RUN yes | ${ANDROID_SDK_ROOT}/bin/sdkmanager --sdk_root=${ANDROID_SDK_ROOT} --licenses > /dev/null && \
+    ${ANDROID_SDK_ROOT}/bin/sdkmanager --sdk_root=${ANDROID_SDK_ROOT} \
+      "build-tools;28.0.3" "platform-tools" "platforms;${ANDROID_API}"
 
 ENV HOST_PATH=${PATH}
 ENV PATH=${TOOLCHAIN_DIR}/aarch64-linux-android/bin:${TOOLCHAIN_DIR}/bin:${PATH}
@@ -148,15 +150,11 @@ RUN wget https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-$
 
 ARG UNBOUND_VERSION=1.26.3
 ARG UNBOUND_HASH=9a5d920d9bfbfda561a9e14fad286f3d76906d037c5a152c75c895539da5df04
-COPY salvium/contrib/depends/patches/unbound/no-expat.patch /tmp/unbound-no-expat.patch
-COPY salvium/contrib/depends/patches/unbound/gcc15-const-correctness.patch /tmp/unbound-gcc15-const-correctness.patch
 RUN wget https://www.nlnetlabs.nl/downloads/unbound/unbound-${UNBOUND_VERSION}.tar.gz && \
     echo "${UNBOUND_HASH}  unbound-${UNBOUND_VERSION}.tar.gz" | sha256sum -c && \
     tar -xzf unbound-${UNBOUND_VERSION}.tar.gz && \
     rm unbound-${UNBOUND_VERSION}.tar.gz && \
     cd unbound-${UNBOUND_VERSION} && \
-    patch -p1 < /tmp/unbound-no-expat.patch && \
-    patch -p1 < /tmp/unbound-gcc15-const-correctness.patch && \
     CC=${ANDROID_CLANG} CXX=${ANDROID_CLANGPP} ./configure --disable-shared --enable-static --without-pyunbound --with-libexpat=no --with-ssl=${PREFIX} --with-libevent=no --without-pythonmodule --disable-flto --with-pthreads --with-libunbound-only --disable-gost --host=aarch64-linux-android --with-pic --prefix=${PREFIX} && \
     make -j$THREADS && \
     make -j$THREADS install && \

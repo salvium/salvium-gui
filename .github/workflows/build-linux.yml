@@ -14,7 +14,7 @@ jobs:
   build-linux-static:
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         submodules: recursive
 
@@ -36,7 +36,7 @@ jobs:
     - name: test qml
       run: xvfb-run -a "${{ github.workspace }}/build/release/bin/salvium-wallet-gui" --test-qml
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v7
       with:
         name: ${{ github.job }}
         path: |
