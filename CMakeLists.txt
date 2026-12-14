@@ -84,6 +84,11 @@ if(TARGET device_trezor)
   if(PROTOBUF_STATIC_LDFLAGS)
     target_link_libraries(device_trezor PUBLIC ${PROTOBUF_STATIC_LDFLAGS})
   endif()
+  # Static Protobuf links Abseil's symbolizer on Windows. Its Win32 API
+  # references are provided by DbgHelp and must follow the static archives.
+  if(WIN32)
+    target_link_libraries(device_trezor PUBLIC dbghelp)
+  endif()
 endif()
 
 # Boost 1.92 no longer supplies these declarations indirectly when the
