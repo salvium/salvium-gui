@@ -147,11 +147,23 @@ jobs:
     - name: prepare build environment (Docker)
       run: docker build --tag salvium:build-env-linux --build-arg THREADS=$(nproc) --file Dockerfile.linux .
     - name: build (inside Docker)
-      run: docker run --rm -v ${{ github.workspace }}:/salvium-gui -w /salvium-gui salvium:build-env-linux sh -c 'make release-static -j$(nproc)'
+      run: >-
+        docker run --rm
+        -v ${{ github.workspace }}:/salvium-gui
+        -w /salvium-gui salvium:build-env-linux
+        sh -c 'git config --global --add safe.directory /salvium-gui &&
+               git config --global --add safe.directory "/salvium-gui/*" &&
+               make release-static -j$(nproc)'
     - name: sha256sum Binary
       run: sha256sum build/release/bin/salvium-wallet-gui
     - name: test qml
-      run: xvfb-run -a ${{ github.workspace }}/build/release/bin/salvium-wallet-gui --test-qml
+      run: |
+        qml_output="$(xvfb-run -a ${{ github.workspace }}/build/release/bin/salvium-wallet-gui --test-qml 2>&1)"
+        printf '%s\n' "$qml_output"
+        if printf '%s\n' "$qml_output" | grep -Eq 'GUI:[^ ]+-unknown'; then
+          echo "GUI build is missing its source revision" >&2
+          exit 1
+        fi
     - uses: actions/upload-artifact@v7
       with:
         name: salvium-gui-linux-x64-static

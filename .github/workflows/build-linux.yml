@@ -44,7 +44,9 @@ jobs:
           docker run --rm \
             --volume "${{ github.workspace }}:/salvium-gui" \
             --workdir /salvium-gui salvium:build-env-linux \
-            sh -c 'make release-static -j$(nproc)'
+            sh -c 'git config --global --add safe.directory /salvium-gui &&
+                   git config --global --add safe.directory "/salvium-gui/*" &&
+                   make release-static -j$(nproc)'
 
       - name: Restore build ownership
         run: sudo chown -R "$(id -u):$(id -g)" "${{ github.workspace }}/build"
@@ -56,7 +58,12 @@ jobs:
           test -s "$gui_path"
           file "$gui_path" | grep -E 'ELF 64-bit.*x86-64'
           sha256sum "$gui_path"
-          xvfb-run -a "$gui_path" --test-qml
+          qml_output="$(xvfb-run -a "$gui_path" --test-qml 2>&1)"
+          printf '%s\n' "$qml_output"
+          if printf '%s\n' "$qml_output" | grep -Eq 'GUI:[^ ]+-unknown'; then
+            echo "GUI build is missing its source revision" >&2
+            exit 1
+          fi
 
       - name: Upload tested Linux GUI
         uses: actions/upload-artifact@v7
