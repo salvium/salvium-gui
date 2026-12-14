@@ -44,9 +44,11 @@ jobs:
           docker run --rm \
             --volume "${{ github.workspace }}:/salvium-gui" \
             --workdir /salvium-gui salvium:build-env-linux \
-            sh -c 'git config --global --add safe.directory /salvium-gui &&
-                   git config --global --add safe.directory "/salvium-gui/*" &&
-                   make release-static -j$(nproc)'
+            sh -ec 'find /salvium-gui -name .git -exec dirname {} \; |
+                    while IFS= read -r repo; do
+                      git config --global --add safe.directory "$repo";
+                    done;
+                    make release-static -j$(nproc)'
 
       - name: Restore build ownership
         run: sudo chown -R "$(id -u):$(id -g)" "${{ github.workspace }}/build"

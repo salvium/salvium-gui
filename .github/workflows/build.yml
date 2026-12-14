@@ -151,9 +151,11 @@ jobs:
         docker run --rm
         -v ${{ github.workspace }}:/salvium-gui
         -w /salvium-gui salvium:build-env-linux
-        sh -c 'git config --global --add safe.directory /salvium-gui &&
-               git config --global --add safe.directory "/salvium-gui/*" &&
-               make release-static -j$(nproc)'
+        sh -ec 'find /salvium-gui -name .git -exec dirname {} \; |
+                while IFS= read -r repo; do
+                  git config --global --add safe.directory "$repo";
+                done;
+                make release-static -j$(nproc)'
     - name: sha256sum Binary
       run: sha256sum build/release/bin/salvium-wallet-gui
     - name: test qml
